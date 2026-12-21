@@ -9,6 +9,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from app.segmentation import build_cluster_analysis
+
 from app.data_validation import (
     SEGMENT_STRATEGIES,
     SPENDING_SCORE_BINS,
@@ -277,7 +279,7 @@ st.markdown(
 
 page = st.radio(
     "Choose a view",
-    ["At a glance", "Compare groups", "Customer list"],
+    ["At a glance", "Compare groups", "K-means & personas", "Customer list"],
     horizontal=True,
     label_visibility="collapsed",
 )
