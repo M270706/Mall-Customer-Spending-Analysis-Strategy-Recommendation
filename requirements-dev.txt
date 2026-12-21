@@ -1,0 +1,8 @@
+-r requirements.txt
+fastapi==0.168.3
+uvicorn==0.54.0
+httpx==0.29.0
+pytest==9.1.1
+matplotlib==3.11.2
+seaborn==0.13.2
+ipykernel==7.4.0

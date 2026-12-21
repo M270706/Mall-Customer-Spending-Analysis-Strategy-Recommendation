@@ -1,7 +1,8 @@
-matplotlib
-numpy
-pandas
-plotly
-scikit-learn
-seaborn
-streamlit
+pandas==3.0.5
+numpy==2.5.3
+scikit-learn==1.9.1
+xgboost==3.4.1
+shap==0.54.1
+joblib==1.6.0
+streamlit==1.68.0
+plotly==7.2.0

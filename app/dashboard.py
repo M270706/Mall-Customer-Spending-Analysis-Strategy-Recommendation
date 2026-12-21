@@ -1,514 +1,242 @@
+"""Grahak Gyaan dashboard. Run from the project root: streamlit run app/dashboard.py"""
+import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
-import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from app.data_validation import (
-    SEGMENT_STRATEGIES,
-    SPENDING_SCORE_BINS,
-    SPENDING_SEGMENTS,
-    validate_customer_data,
-)
+from src.data import CAMPAIGNS, CHANNELS, CONTROL, FEATURES, METRICS_PATH, ZIP_CODES, load_campaign_data
+from src.messages import write_message
+from src.policy import DEFAULT_COST, DEFAULT_MARGIN, recommend
+from src.predict import load_engine
 
-SEGMENT_ORDER = list(SPENDING_SEGMENTS)
-SEGMENT_COLORS = {"Low": "#8fa3bf", "Medium": "#e6a84b", "High": "#40b89b"}
+INK, MUTED, GRID = "#17283f", "#52637a", "#e7edf3"
+NAMES = {"Mens E-Mail": "Men's e-mail", "Womens E-Mail": "Women's e-mail", CONTROL: "No e-mail"}
+COLORS = {"Mens E-Mail": "#2a78d6", "Womens E-Mail": "#c2571a", CONTROL: "#8a94a3"}
+PLOT = {"displayModeBar": False}
 
-st.set_page_config(
-    page_title="Grahak Gyaan",
-    page_icon="◈",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
+st.set_page_config(page_title="Grahak Gyaan", page_icon="◈", layout="wide")
 st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
-
-    :root {
-        --ink: #17283f;
-        --muted: #718198;
-        --line: #e7edf3;
-        --surface: #ffffff;
-        --canvas: #f5f7fa;
-        --teal: #178f83;
-    }
-    html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
-    .stApp { background: var(--canvas); color: var(--ink); }
-    [data-testid="stAppViewContainer"], [data-testid="stMain"] { background: var(--canvas); }
-    [data-testid="stHeader"] { background: rgba(245,247,250,.92); }
-    [data-testid="stSidebar"] {
-        background: #fff;
-        border-right: 1px solid var(--line);
-    }
-    [data-testid="stSidebar"] > div:first-child { padding-top: 1.2rem; }
-    [data-testid="stSidebar"] p,
-    [data-testid="stSidebar"] label,
-    [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,
-    [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { color: var(--ink) !important; }
-    [data-baseweb="select"] > div,
-    [data-baseweb="input"] > div {
-        background: #fff !important;
-        color: var(--ink) !important;
-        border-color: #d7e0e9 !important;
-    }
-    [data-baseweb="select"] input,
-    [data-baseweb="input"] input { color: var(--ink) !important; }
-    [data-baseweb="tag"] {
-        background: #e6f4f1 !important;
-        color: #167b71 !important;
-    }
-    [data-baseweb="tag"] span { color: #167b71 !important; }
-    [data-testid="stWidgetLabel"] p { color: var(--muted) !important; }
-    [data-testid="stSlider"] [role="slider"] { background: var(--teal) !important; }
-    .block-container { max-width: 1440px; padding-top: 4rem; padding-bottom: 3rem; }
-    h1, h2, h3 { font-family: 'Manrope', sans-serif; color: var(--ink); letter-spacing: -.035em; }
-    h1 { font-size: 2.15rem !important; font-weight: 800 !important; margin-bottom: .15rem !important; }
-    h1 [data-testid="stHeaderActionElements"] { display: none !important; }
-    h2 { font-size: 1.25rem !important; font-weight: 700 !important; }
-    h3 { font-size: 1.03rem !important; font-weight: 700 !important; }
-    [data-testid="stMetric"] {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 16px 18px;
-        box-shadow: 0 3px 12px rgba(30,55,80,.035);
-    }
-    [data-testid="stMetricLabel"] p { color: var(--muted); font-size: .82rem; font-weight: 600; }
-    [data-testid="stMetricValue"] { color: var(--ink); font-family: 'Manrope', sans-serif; font-weight: 800; font-size: 1.65rem; }
-    [data-testid="stPlotlyChart"], [data-testid="stDataFrame"] {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 4px;
-    }
-    [data-testid="stPlotlyChart"] {
-        padding: 0;
-        overflow: hidden;
-    }
-    .eyebrow {
-        display: inline-flex; align-items: center;
-        color: #0f625c !important; background: #e7f2f0; border: 1px solid #c7dfdb;
-        border-radius: 999px; padding: .28rem .65rem;
-        font-family: 'Manrope', sans-serif; font-weight: 800;
-        font-size: .76rem; line-height: 1.4;
-        text-transform: uppercase; letter-spacing: .1em; margin-bottom: .65rem;
-    }
-    .subtitle { color: var(--muted); font-size: .98rem; margin-bottom: 1.45rem; }
-    [data-testid="stCaptionContainer"] p { color: var(--muted) !important; }
-    .section-label {
-        color: var(--muted); text-transform: uppercase; letter-spacing: .1em;
-        font-size: .72rem; font-weight: 700; margin: .25rem 0 .55rem;
-    }
-    .chart-legend {
-        display: flex; flex-wrap: wrap; gap: .45rem 1.15rem;
-        align-items: center; margin: .1rem 0 .45rem; color: var(--muted);
-        font-size: .86rem; font-weight: 600;
-    }
-    .chart-legend-item { display: inline-flex; align-items: center; gap: .42rem; }
-    .chart-legend-dot { width: .72rem; height: .72rem; border-radius: 50%; display: inline-block; }
-    .insight-card {
-        background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--teal);
-        border-radius: 12px; padding: 16px 18px; min-height: 100px;
-    }
-    .insight-title { color: var(--muted); font-size: .78rem; font-weight: 600; margin-bottom: 5px; }
-    .insight-value { color: var(--ink); font-family: 'Manrope',sans-serif; font-size: 1.15rem; font-weight: 800; }
-    .insight-note { color: var(--muted); font-size: .78rem; margin-top: 3px; }
-    .brand-mark {
-        font-family: 'Manrope',sans-serif; color: var(--ink); font-weight: 800;
-        font-size: 1.03rem; padding: .2rem 0 1.1rem;
-    }
-    .brand-dot { color: var(--teal); }
-    div[data-testid="stRadio"] > div { gap: .45rem; }
-    div[data-testid="stRadio"] label {
-        border: 1px solid var(--line); border-radius: 9px; padding: .35rem .7rem;
-        background: #fff;
-    }
-    div[data-testid="stRadio"] label,
-    div[data-testid="stRadio"] label p { color: var(--ink) !important; }
-    div[data-testid="stRadio"] [role="radio"][aria-checked="true"] {
-        background-color: var(--teal) !important;
-        border-color: var(--teal) !important;
-    }
-    @media (max-width: 800px) {
-        .block-container { padding: 4rem 1rem 2rem; }
-        h1 { font-size: 1.7rem !important; }
-    }
-    </style>
-    """,
+    """<style>
+    .block-container { max-width: 1200px; padding-top: 3.5rem; }
+    [data-testid="stMetric"] { background: #fff; border: 1px solid #e7edf3; border-radius: 12px; padding: 14px 16px; }
+    </style>""",
     unsafe_allow_html=True,
 )
+
+
+@st.cache_resource
+def get_engine():
+    return load_engine()
 
 
 @st.cache_data
-def load_data() -> pd.DataFrame:
-    data_path = PROJECT_ROOT / "data" / "Mall_Customers.csv"
-    if not data_path.is_file():
-        raise FileNotFoundError(f"Customer dataset not found: {data_path}")
-
-    df = validate_customer_data(pd.read_csv(data_path))
-
-    df["Spending_Category"] = pd.cut(
-        df["Spending Score (1-100)"],
-        bins=SPENDING_SCORE_BINS,
-        labels=SEGMENT_ORDER,
-        right=False,
-        include_lowest=True,
-    )
-    df["Recommended_Strategy"] = df["Spending_Category"].map(SEGMENT_STRATEGIES)
-    return df
+def get_metrics():
+    return json.loads(METRICS_PATH.read_text())
 
 
-def style_chart(fig, height: int = 360):
+@st.cache_data
+def get_sample():
+    data = load_campaign_data().sample(5000, random_state=42)
+    return get_engine().uplift(data)
+
+
+def style(fig, x_title, y_title, height=360, legend=True):
     fig.update_layout(
-        height=height,
-        margin=dict(l=12, r=12, t=52, b=48),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="DM Sans, sans-serif", color="#64748b", size=12),
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=-0.16,
-            xanchor="left",
-            x=0,
-            title_text="",
-            font=dict(color="#64748b"),
-        ),
-        title=dict(
-            text=fig.layout.title.text,
-            font=dict(family="Manrope, sans-serif", color="#17283f", size=15),
-            x=0.02,
-            xanchor="left",
-            y=0.98,
-            yanchor="top",
-            automargin=True,
-        ),
+        height=height, margin=dict(l=10, r=20, t=40, b=10), showlegend=legend,
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=MUTED, size=13), legend=dict(orientation="h", y=1.12, x=0),
     )
-    fig.update_xaxes(
-        showgrid=False,
-        linecolor="#e7edf3",
-        zeroline=False,
-        tickfont=dict(color="#64748b"),
-        title_font=dict(color="#64748b"),
-        tickangle=0,
-    )
-    fig.update_yaxes(
-        gridcolor="#edf1f5",
-        zeroline=False,
-        tickfont=dict(color="#64748b"),
-        title_font=dict(color="#64748b"),
-    )
+    fig.update_xaxes(title=x_title, gridcolor=GRID, zeroline=False, automargin=True)
+    fig.update_yaxes(title=y_title, gridcolor=GRID, zeroline=False, automargin=True)
     return fig
 
 
-def insight_card(title: str, value: str, note: str) -> str:
-    return (
-        '<div class="insight-card">'
-        f'<div class="insight-title">{title}</div>'
-        f'<div class="insight-value">{value}</div>'
-        f'<div class="insight-note">{note}</div>'
-        "</div>"
-    )
+def points(value):
+    return f"{value * 100:+.1f} pts"
 
 
 try:
-    customers = load_data()
-except (FileNotFoundError, ValueError) as error:
-    st.error(f"Unable to load the customer dataset: {error}")
+    engine, metrics = get_engine(), get_metrics()
+except FileNotFoundError as error:
+    st.error(f"{error}")
     st.stop()
 
 with st.sidebar:
-    st.markdown('<div class="brand-mark">GRAHAK<span class="brand-dot"> GYAAN</span></div>', unsafe_allow_html=True)
-    st.markdown('<div class="section-label">Narrow your view</div>', unsafe_allow_html=True)
-    st.caption("Choose a few filters to update the charts and customer list.")
+    st.header("Grahak Gyaan")
+    st.caption("Business assumptions. These are your inputs, not values measured in the data.")
+    margin = st.slider("Profit margin (%)", 5, 80, int(DEFAULT_MARGIN * 100), 5) / 100
+    cost = st.number_input("Cost per customer contacted ($)", 0.0, 5.0, DEFAULT_COST, 0.01)
+    st.caption(f"Average spend per visit in the training data: ${engine.value_per_visit:.2f}")
 
-    age_range = st.slider(
-        "Age range",
-        min_value=int(customers["Age"].min()),
-        max_value=int(customers["Age"].max()),
-        value=(int(customers["Age"].min()), int(customers["Age"].max())),
-        help="Show customers within this age range.",
-    )
-    income_range = st.slider(
-        "Annual income range (k$)",
-        min_value=int(customers["Annual Income (k$)"].min()),
-        max_value=int(customers["Annual Income (k$)"].max()),
-        value=(
-            int(customers["Annual Income (k$)"].min()),
-            int(customers["Annual Income (k$)"].max()),
-        ),
-        help="Annual income is shown in thousands of dollars.",
-    )
-    genders = st.multiselect(
-        "Gender",
-        options=sorted(customers["Gender"].dropna().unique().tolist()),
-        default=sorted(customers["Gender"].dropna().unique().tolist()),
-    )
-    categories = st.multiselect(
-        "Spending score group",
-        options=SEGMENT_ORDER,
-        default=SEGMENT_ORDER,
-        help="Groups use the dataset's spending score: Low below 40, Medium 40–69, and High 70 or above.",
-    )
-    st.divider()
-    st.caption(f"{len(customers):,} customer records")
-    st.caption("Dataset: Mall_Customers.csv")
+st.title("Who should get which campaign?")
+st.write("Predicts how much an e-mail changes each customer's chance of visiting, then checks if it is worth the cost.")
+page = st.segmented_control(
+    "View", ["Campaign results", "One customer", "Score a file", "Profit simulator", "Model evidence"],
+    default="Campaign results", required=True, label_visibility="collapsed")
 
-filtered = customers[
-    customers["Age"].between(*age_range)
-    & customers["Annual Income (k$)"].between(*income_range)
-    & customers["Gender"].isin(genders)
-    & customers["Spending_Category"].isin(categories)
-].copy()
+if page == "Campaign results":
+    st.subheader("Both e-mails brought in extra visits")
+    results = pd.DataFrame(metrics["campaign_results"])
+    visits = results[results["outcome"] == "visit"].set_index("campaign")
+    spend = results[results["outcome"] == "spend"].set_index("campaign")
+    cards = st.columns(4)
+    cards[0].metric("Customers in the test", f"{metrics['rows']:,}")
+    cards[1].metric("Visit rate, no e-mail", f"{visits['control_mean'].iloc[0]:.1%}")
+    cards[2].metric("Men's e-mail effect", points(visits.loc["Mens E-Mail", "lift"]))
+    cards[3].metric("Women's e-mail effect", points(visits.loc["Womens E-Mail", "lift"]))
+    fig = go.Figure()
+    for arm in CAMPAIGNS:
+        row = visits.loc[arm]
+        fig.add_bar(x=[row["lift"] * 100], y=[NAMES[arm]], orientation="h", marker_color=COLORS[arm], width=0.45,
+                    error_x=dict(type="data", symmetric=False, array=[(row["high"] - row["lift"]) * 100],
+                                 arrayminus=[(row["lift"] - row["low"]) * 100], color=INK, thickness=1.5),
+                    hovertemplate="%{y}: +%{x:.1f} points<extra></extra>")
+    st.plotly_chart(style(fig, "Extra visits (percentage points, with 95% interval)", None, 230, False), config=PLOT)
+    st.caption("Customers were assigned to groups at random, so these differences can be read as caused by the e-mail.")
+    table = pd.DataFrame({
+        "Campaign": [NAMES[a] for a in CAMPAIGNS],
+        "Visit rate": [f"{visits.loc[a, 'group_mean']:.1%}" for a in CAMPAIGNS],
+        "Extra visits": [points(visits.loc[a, "lift"]) for a in CAMPAIGNS],
+        "Extra spend per customer": [f"${spend.loc[a, 'lift']:.2f}" for a in CAMPAIGNS],
+    })
+    st.dataframe(table, hide_index=True)
 
-st.markdown('<div class="eyebrow">Grahak Gyaan · Customer analysis</div>', unsafe_allow_html=True)
-st.title("A closer look at your customers.")
-st.markdown(
-    '<div class="subtitle">Explore customer profiles, compare spending-score groups, and see how the dataset is distributed.</div>',
-    unsafe_allow_html=True,
-)
+elif page == "One customer":
+    form, answer = st.columns([1, 1.3], gap="large")
+    with form:
+        st.subheader("Customer details")
+        customer = pd.DataFrame([{
+            "recency": st.slider("Months since last purchase", 1, 12, 6),
+            "history": st.number_input("Spend in the past year ($)", 0.0, 5000.0, 240.0, 10.0),
+            "mens": int(st.checkbox("Bought men's products", True)),
+            "womens": int(st.checkbox("Bought women's products")),
+            "newbie": int(st.checkbox("New customer (past 12 months)")),
+            "zip_code": st.selectbox("Area type", ZIP_CODES, 1),
+            "channel": st.selectbox("Purchase channel", CHANNELS, 2),
+        }])
+    result = engine.score(customer, margin, cost).iloc[0]
+    campaign = result["recommended_campaign"]
+    with answer:
+        st.subheader(f"Recommendation: {NAMES[campaign]}")
+        cards = st.columns(3)
+        cards[0].metric("Men's (points)", f"{result['mens_uplift'] * 100:+.1f}")
+        cards[1].metric("Women's (points)", f"{result['womens_uplift'] * 100:+.1f}")
+        cards[2].metric("Expected profit", f"${result['expected_profit']:.3f}")
+        st.write(f"Customer segment: **{result['customer_segment']}**")
+        st.caption("Points are the predicted change in the chance of a visit. In the held-out test, these "
+                   "recommendations did not beat sending the men's e-mail to everyone. See Model evidence.")
+        shown = campaign if campaign != CONTROL else "Mens E-Mail"
+        effects, base = engine.explain(customer, shown)
+        effect = effects.iloc[0].sort_values(key=abs) * 100
+        fig = go.Figure(go.Bar(
+            x=effect, y=effect.index, orientation="h", width=0.6,
+            marker_color=np.where(effect >= 0, "#2a78d6", "#d1495b"),
+            hovertemplate="%{y}: %{x:+.2f} points<extra></extra>"))
+        st.markdown(f"**What moves the {NAMES[shown].lower()} uplift** (average: {points(base)})")
+        st.plotly_chart(style(fig, "Change in uplift (percentage points)", None, 320, False), config=PLOT)
+        st.caption("Blue raises the predicted uplift and red lowers it. This explains the model, not the customer's motives.")
+        if st.button("Write campaign message"):
+            text, source = write_message(campaign, result["customer_segment"])
+            st.text_area("Draft message", text, height=150)
+            st.caption("Written from a template." if source == "template" else f"Written by {source}. Check before sending.")
 
-page = st.radio(
-    "Choose a view",
-    ["At a glance", "Compare groups", "Customer list"],
-    horizontal=True,
-    label_visibility="collapsed",
-)
+elif page == "Score a file":
+    st.subheader("Score a customer file")
+    st.write("Upload a CSV with these columns: " + ", ".join(f"`{c}`" for c in FEATURES) + ".")
+    example = load_campaign_data().sample(50, random_state=1)[list(FEATURES)]
+    st.download_button("Download an example file", example.to_csv(index=False), "example_customers.csv", "text/csv")
+    upload = st.file_uploader("Customer CSV", type="csv")
+    if upload is not None:
+        try:
+            scored = engine.score(pd.read_csv(upload), margin, cost)
+        except (ValueError, UnicodeDecodeError) as error:
+            st.error(str(error))
+        else:
+            counts = scored["recommended_campaign"].value_counts()
+            cards = st.columns(4)
+            cards[0].metric("Customers", f"{len(scored):,}")
+            for card, arm in zip(cards[1:], (*CAMPAIGNS, CONTROL)):
+                card.metric(NAMES[arm], f"{counts.get(arm, 0):,}")
+            st.dataframe(scored, hide_index=True)
+            st.download_button("Download results", scored.to_csv(index=False), "campaign_plan.csv", "text/csv", type="primary")
 
-if filtered.empty:
-    st.info("No customers match these filters. Widen your age, income, gender, or segment selection.")
-    st.stop()
-
-customer_count = len(filtered)
-avg_age = filtered["Age"].mean()
-avg_income = filtered["Annual Income (k$)"].mean()
-avg_score = filtered["Spending Score (1-100)"].mean()
-high_share = filtered["Spending_Category"].eq("High").mean() * 100
-
-if page == "At a glance":
-    metric_cols = st.columns(4)
-    metric_cols[0].metric("Customers", f"{customer_count:,}", help=f"Filtered from {len(customers):,} total customers.")
-    metric_cols[1].metric("Avg. age", f"{avg_age:.1f}", help="Average customer age in years.")
-    metric_cols[2].metric("Avg. income", f"${avg_income:.1f}k", help="Average annual income, in thousands of dollars.")
-    metric_cols[3].metric("Avg. score", f"{avg_score:.1f}", help="Average spending score, out of 100.")
-
-    chart_left, chart_right = st.columns([1, 1.65], gap="large")
-    with chart_left:
-        counts = (
-            filtered["Spending_Category"]
-            .value_counts()
-            .reindex(SEGMENT_ORDER, fill_value=0)
-            .rename_axis("Segment")
-            .reset_index(name="Customers")
-        )
-        fig_mix = px.pie(
-            counts,
-            names="Segment",
-            values="Customers",
-            hole=0.68,
-            color="Segment",
-            color_discrete_map=SEGMENT_COLORS,
-            title="Segment mix",
-        )
-        fig_mix.update_traces(
-            textposition="inside",
-            textinfo="percent",
-            hovertemplate="%{label}<br>%{value} customers (%{percent})<extra></extra>",
-        )
-        fig_mix.add_annotation(
-            text=f"<b>{customer_count:,}</b><br><span style='font-size:11px'>customers</span>",
-            x=0.5,
-            y=0.5,
-            showarrow=False,
-            font=dict(size=19, color="#17283f"),
-        )
-        fig_mix.update_layout(showlegend=False)
-        st.plotly_chart(style_chart(fig_mix), width="stretch", config={"displayModeBar": False})
-
-    with chart_right:
-        color_by = st.selectbox("Group points by", ["Spending score group", "Gender"], key="overview_color")
-        color_column = "Spending_Category" if color_by == "Spending score group" else "Gender"
-        color_map = SEGMENT_COLORS if color_by == "Spending score group" else {"Female": "#8e79c6", "Male": "#4c8ebf"}
-        legend_labels = SEGMENT_ORDER if color_by == "Spending score group" else ["Female", "Male"]
-        legend_items = "".join(
-            '<span class="chart-legend-item">'
-            f'<span class="chart-legend-dot" style="background:{color_map[label]}"></span>'
-            f"{label}</span>"
-            for label in legend_labels
-        )
-        st.markdown(
-            f'<div class="chart-legend" aria-label="{color_by} legend">{legend_items}</div>',
-            unsafe_allow_html=True,
-        )
-        fig_scatter = px.scatter(
-            filtered,
-            x="Annual Income (k$)",
-            y="Spending Score (1-100)",
-            color=color_column,
-            color_discrete_map=color_map,
-            size="Age",
-            size_max=17,
-            hover_name="CustomerID",
-            hover_data={
-                "Gender": True,
-                "Age": True,
-                "Annual Income (k$)": ":.0f",
-                "Spending Score (1-100)": True,
-                "Spending_Category": True,
-                "CustomerID": False,
-            },
-            title="Annual income and spending score",
-            labels={
-                "Annual Income (k$)": "Annual income (k$)",
-                "Spending Score (1-100)": "Spending score",
-                "Spending_Category": "Segment",
-            },
-            category_orders={color_column: legend_labels},
-            opacity=0.82,
-        )
-        styled_scatter = style_chart(fig_scatter)
-        styled_scatter.update_layout(showlegend=False)
-        st.plotly_chart(styled_scatter, width="stretch", config={"displayModeBar": False})
-
-    st.subheader("A few quick observations")
-    leaders = filtered["Spending_Category"].value_counts()
-    largest_segment = leaders.idxmax() if not leaders.empty else "N/A"
-    largest_count = int(leaders.max()) if not leaders.empty else 0
-    insight_cols = st.columns(3)
-    insight_cols[0].markdown(
-        insight_card("Largest score group", largest_segment, f"{largest_count:,} customers in this view"),
-        unsafe_allow_html=True,
-    )
-    insight_cols[1].markdown(
-        insight_card("Customers in the high group", f"{high_share:.1f}%", "Spending score of 70 or above"),
-        unsafe_allow_html=True,
-    )
-    insight_cols[2].markdown(
-        insight_card("Average customer age", f"{avg_age:.1f} years", f"Across {customer_count:,} filtered customers"),
-        unsafe_allow_html=True,
-    )
-
-elif page == "Compare groups":
-    st.subheader("Compare spending-score groups")
-    st.caption("These groups describe the score in this dataset; they are not measures of customer lifetime value.")
-
-    segment_counts = (
-        filtered["Spending_Category"]
-        .value_counts()
-        .reindex(SEGMENT_ORDER, fill_value=0)
-        .rename_axis("Segment")
-        .reset_index(name="Customers")
-    )
-    selected_segment = st.selectbox(
-        "Choose a group",
-        options=SEGMENT_ORDER,
-        index=SEGMENT_ORDER.index(segment_counts.loc[segment_counts["Customers"].idxmax(), "Segment"])
-        if segment_counts["Customers"].max() > 0
-        else 0,
-    )
-
-    left, right = st.columns([1, 1.4], gap="large")
-    with left:
-        fig_segments = px.bar(
-            segment_counts,
-            x="Segment",
-            y="Customers",
-            color="Segment",
-            color_discrete_map=SEGMENT_COLORS,
-            title="Customers per score group",
-            text="Customers",
-            category_orders={"Segment": SEGMENT_ORDER},
-        )
-        fig_segments.update_traces(textposition="outside", marker_line_width=0)
-        fig_segments.update_layout(showlegend=False)
-        st.plotly_chart(style_chart(fig_segments, 360), width="stretch", config={"displayModeBar": False})
-    with right:
-        fig_profile = px.box(
-            filtered,
-            x="Spending_Category",
-            y="Age",
-            color="Spending_Category",
-            color_discrete_map=SEGMENT_COLORS,
-            points="outliers",
-            title="Age range within each group",
-            labels={"Spending_Category": "Segment", "Age": "Customer age (years)"},
-            category_orders={"Spending_Category": SEGMENT_ORDER},
-        )
-        fig_profile.update_layout(showlegend=False)
-        st.plotly_chart(style_chart(fig_profile, 360), width="stretch", config={"displayModeBar": False})
-
-    chosen = filtered[filtered["Spending_Category"] == selected_segment]
-    if chosen.empty:
-        st.info(f"No {selected_segment.lower()}-segment customers match the current filters.")
-    else:
-        st.markdown(f'<div class="section-label">{selected_segment} group at a glance</div>', unsafe_allow_html=True)
-        stats = st.columns(4)
-        stats[0].metric("Customers", f"{len(chosen):,}")
-        stats[1].metric("Average age", f"{chosen['Age'].mean():.1f}")
-        stats[2].metric("Average income (k$)", f"${chosen['Annual Income (k$)'].mean():.1f}")
-        stats[3].metric("Average score", f"{chosen['Spending Score (1-100)'].mean():.1f}/100")
-        st.caption(
-            "An idea to consider: "
-            f"{chosen['Recommended_Strategy'].iloc[0]}. It is based only on the spending-score group and has not been tested."
-        )
+elif page == "Profit simulator":
+    st.subheader("How campaign cost changes the plan")
+    uplift = get_sample()
+    plan = recommend(uplift, engine.value_per_visit, margin, cost)
+    shares = plan["recommended_campaign"].value_counts(normalize=True)
+    cards = st.columns(4)
+    cards[0].metric("Predicted profit per 1,000", f"${plan['expected_profit'].mean() * 1000:,.0f}")
+    for card, arm in zip(cards[1:], (*CAMPAIGNS, CONTROL)):
+        card.metric(f"{NAMES[arm]} share", f"{shares.get(arm, 0):.0%}")
+    costs = np.linspace(0, max(0.4, cost * 1.5), 41)
+    mix = [recommend(uplift, engine.value_per_visit, margin, c)["recommended_campaign"].value_counts(normalize=True) for c in costs]
+    fig = go.Figure()
+    for arm in (*CAMPAIGNS, CONTROL):
+        fig.add_scatter(x=costs, y=[m.get(arm, 0) * 100 for m in mix], name=NAMES[arm], mode="lines",
+                        line=dict(color=COLORS[arm], width=2), hovertemplate="%{y:.0f}%")
+    fig.add_vline(x=cost, line=dict(color=MUTED, dash="dot", width=1))
+    fig.update_layout(hovermode="x unified")
+    fig.update_xaxes(tickprefix="$", tickformat=".2f")
+    fig.update_yaxes(ticksuffix="%", range=[0, 102])
+    st.plotly_chart(style(fig, "Cost per customer contacted", "Share of customers"), config=PLOT)
+    st.caption("Model predictions for 5,000 sampled customers. The dotted line is your current cost. "
+               "See Model evidence for results measured on held-out customers.")
 
 else:
-    st.subheader("Customer list")
-    st.caption("Search, sort, or download the records that match your filters.")
-    search = st.text_input("Find a customer ID", placeholder="For example, 108")
-    directory = filtered.copy()
-    if search.strip():
-        directory = directory[
-            directory["CustomerID"].astype(str).str.contains(search.strip(), regex=False, case=False)
-        ]
-
-    sort_column = st.selectbox(
-        "Sort by",
-        ["CustomerID", "Age", "Annual Income (k$)", "Spending Score (1-100)", "Spending_Category"],
-    )
-    sort_direction = st.toggle("Reverse order", value=False)
-    directory = directory.sort_values(sort_column, ascending=not sort_direction)
-    display_columns = [
-        "CustomerID",
-        "Gender",
-        "Age",
-        "Annual Income (k$)",
-        "Spending Score (1-100)",
-        "Spending_Category",
-        "Recommended_Strategy",
-    ]
-    st.dataframe(
-        directory[display_columns],
-        width="stretch",
-        hide_index=True,
-        height=470,
-        column_config={
-            "CustomerID": st.column_config.TextColumn("Customer ID"),
-            "Annual Income (k$)": st.column_config.NumberColumn("Annual income (k$)", format="$%d"),
-            "Spending Score (1-100)": st.column_config.ProgressColumn(
-                "Spending score",
-                min_value=0,
-                max_value=100,
-                format="%d",
-            ),
-            "Spending_Category": st.column_config.TextColumn("Segment"),
-            "Recommended_Strategy": st.column_config.TextColumn("Idea to consider"),
-        },
-    )
-    download = directory[display_columns].to_csv(index=False).encode("utf-8")
-    st.download_button(
-        "Download these records",
-        data=download,
-        file_name="filtered_mall_customers.csv",
-        mime="text/csv",
-        disabled=directory.empty,
-        type="primary",
-    )
-    st.caption(f"Showing {len(directory):,} of {len(filtered):,} customers in the current filter.")
+    policies = pd.DataFrame(metrics["policies"]).set_index("policy")
+    gap = policies.loc["Decision engine"]
+    low, high = gap["profit_vs_mens_interval"]
+    st.subheader("What the held-out test shows")
+    st.warning(
+        f"At a {metrics['assumptions']['margin']:.0%} margin and ${metrics['assumptions']['cost']:.2f} cost, the engine did not beat "
+        f"sending the men's e-mail to everyone. Its profit was ${abs(gap['profit_vs_mens']):.0f} "
+        f"{'lower' if gap['profit_vs_mens'] < 0 else 'higher'} per 1,000 customers "
+        f"(95% interval: {low:+.0f} to {high:+.0f}). Use it to rank customers, and run an A/B test before relying on it.")
+    st.dataframe(pd.DataFrame({
+        "Policy": policies.index, "Contacted": [f"{v:.0%}" for v in policies["contacted"]],
+        "Visit rate": [f"{v:.1%}" for v in policies["visit_rate"]],
+        "Profit per 1,000": [f"${v:,.0f}" for v in policies["profit_per_1000"]],
+        "95% interval": [f"${a:,.0f} to ${b:,.0f}" for a, b in policies["profit_interval"]],
+    }), hide_index=True)
+    arm = st.selectbox("Campaign", CAMPAIGNS, 1, format_func=NAMES.get)
+    result = metrics["uplift_test"][arm]
+    fig = go.Figure()
+    end = result["uplift"]["gain"][-1]
+    fig.add_scatter(x=[0, 100], y=[0, end], name="Random targeting", mode="lines", line=dict(color=COLORS[CONTROL], width=2, dash="dash"))
+    for key, name, color in (("response", "Response model", "#c2571a"), ("uplift", "Uplift model", "#2a78d6")):
+        fig.add_scatter(x=np.array(result[key]["share"]) * 100, y=result[key]["gain"], name=name, mode="lines",
+                        line=dict(color=color, width=2), hovertemplate="%{y:.1f}")
+    fig.update_layout(hovermode="x unified")
+    fig.update_xaxes(ticksuffix="%")
+    st.markdown("**Qini curve: extra visits as more customers are contacted**")
+    st.plotly_chart(style(fig, "Customers contacted, best first", "Extra visits per 1,000 contacted at full reach"), config=PLOT)
+    a, b = result["uplift"]["captured_interval"]
+    q_low, q_high = result["uplift"]["interval"]
+    verdict = "better than random" if q_low > 0 else "not clearly better than random"
+    st.write(f"Contacting the top half captured **{result['uplift']['captured_at_half']:.0%}** of the extra visits "
+             f"(95% interval: {a:.0%} to {b:.0%}). The uplift ranking is **{verdict}** "
+             f"(Qini {result['uplift']['qini']:.1f}, interval {q_low:.1f} to {q_high:.1f}).")
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.markdown("**What matters most to the model (SHAP)**")
+        weights = pd.Series(metrics["shap_importance"][arm]).sort_values() * 100
+        fig = go.Figure(go.Bar(x=weights, y=weights.index, orientation="h", marker_color="#2a78d6", width=0.6,
+                               hovertemplate="%{y}: %{x:.2f} points<extra></extra>"))
+        st.plotly_chart(style(fig, "Average effect on uplift (points)", None, 320, False), config=PLOT)
+    with right:
+        st.markdown("**Customer segments (training data)**")
+        st.caption("Months since last purchase (average) and past-year spend (median).")
+        profile = pd.DataFrame(metrics["segment_profile"])
+        st.dataframe(pd.DataFrame({
+            "Segment": profile["name"], "Customers": profile["customers"],
+            "Months": profile["recency"].round(1), "Spend": profile["history"].map("${:,.0f}".format),
+        }), hide_index=True)
