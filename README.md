@@ -1,59 +1,67 @@
-# Grahak Gyaan
+# Grahak Gyaan — Mall Customer Segmentation & Spending Analysis
 
-I made Grahak Gyaan to explore the Mall Customers dataset and make its patterns easier to understand. It includes a small analysis notebook and an interactive dashboard where you can look through customer profiles and compare groups.
+Grahak Gyaan is an academic and portfolio project exploring mall customer profiles, spending-score bands, exploratory K-means clustering and an interactive Streamlit dashboard.
 
-This is a mini-project for analysis and presentation, not a production tool.
+> Scope: exploratory analysis of 200 customer records, not a production customer-value or campaign-response system.
 
-## What’s in the project
+## Dashboard
+
+- **At a glance:** customer counts, average age/income/score and distribution charts.
+- **Compare groups:** compare manually defined Low, Medium and High spending-score bands.
+- **K-means & personas:** compare k=2–6 using WCSS and silhouette, inspect cluster scatter, descriptive personas and illustrative experiments.
+- **Customer list:** search by customer ID, sort records and export filtered data to CSV.
+
+The original dashboard views and customer filtering/export workflow are retained.
+
+## Dataset
+
+`data/Mall_Customers.csv` contains 200 records: CustomerID, Gender, Age, Annual Income (k$), and Spending Score (1-100). CustomerID is excluded from model features. There is no transaction history, visit dates, campaign exposure/response, revenue, margin or customer lifetime value.
+
+## Analysis
+
+### Spending-score bands
+Low: 1–39; Medium: 40–69; High: 70–100. These are manually chosen descriptive cutoffs, not natural customer types or value tiers.
+
+### K-means
+Age, Annual Income and Spending Score are standardised before fitting. Candidate k values 2–6 are compared using inertia/WCSS and silhouette score. Repeated-fit agreement is inspected with Adjusted Rand Index (ARI). The recorded notebook run selected k=6 with silhouette 0.427 and high repeated-fit agreement. Cluster IDs are arbitrary, not ranks. Silhouette and ARI are diagnostics, not proof of business usefulness.
+
+### Personas
+Dashboard persona labels summarise each cluster's average age, income and spending score relative to dataset medians. They are descriptive shorthand, not validated demographic identities or predictive customer types. Inspect the numerical profile before interpreting them.
+
+### Model evaluation
+Regression compares mean baseline, linear regression and shallow decision tree. The target is recorded spending score; metrics include cross-validation MAE and held-out MAE, RMSE and R². Recorded results: tree MAE 13.37 and R² 0.148; mean baseline MAE 18.67.
+
+Classification compares a most-frequent baseline and shallow decision tree for the manually defined score bands. Recorded test accuracy was 85% and macro F1 0.841. This reproduces chosen labels, not future purchases. Results are based on a small holdout split.
+
+## Business interpretation
+
+Persona-linked ideas are hypotheses, not proven recommendations. The dataset cannot establish campaign lift, incremental revenue, profitability or lifetime value. A meaningful campaign evaluation needs exposure, response, transactions, costs and margins, ideally with a randomised holdout.
+
+## Project structure
 
 ```text
-app/
-  dashboard.py              Streamlit dashboard
-  data_validation.py        Checks the dataset before it is used
-data/
-  Mall_Customers.csv        Dataset used in the analysis
-notebooks/
-  customer_segmentation_analysis.ipynb
-deliverables/
-  Grahak_Gyaan_Report.docx
-  Grahak_Gyaan_Report.pdf
-  Grahak_Gyaan_6_Slides.pptx
-tests/
-  test_data_validation.py
-.streamlit/
-  config.toml
-requirements.txt
+app/ dashboard.py, data_validation.py, segmentation.py
+data/ Mall_Customers.csv
+notebooks/ customer_segmentation_analysis.ipynb
+tests/ test_data_validation.py, test_segmentation.py
+deliverables/ updated Markdown report and existing presentation files
 ```
 
-## Try the dashboard
-
-Open a terminal in the project folder, install the packages, and start Streamlit:
+## Run locally
 
 ```bash
+python -m venv .venv
+# Windows: .venv\\Scripts\\activate
+# macOS/Linux:
+source .venv/bin/activate
 pip install -r requirements.txt
 streamlit run app/dashboard.py
 ```
 
-The dashboard has three views: **At a glance**, **Compare groups**, and **Customer list**. You can filter the data, look for a customer by ID, and download the records that match your filters as a CSV.
+Run tests: `python -m unittest discover -s tests -v`
 
-## A few things I found
+## Limitations and next steps
 
-The dataset has 200 customers and includes gender, age, annual income, and a spending score. It has no missing values or repeated customer IDs. For the analysis, I grouped scores into Low (below 40), Medium (40–69), and High (70-100). These cutoffs make the results easier to compare; they are not established customer-value categories.
+The dataset is small and static; no future behaviour or campaign impact can be inferred. Clustering depends on feature choices, scaling and initialisation. Future work should use larger representative data with transaction, temporal, campaign and financial outcomes, and validate marketing experiments.
 
-I compared a few models for estimating the spending score. A shallow decision tree had the lowest cross-validation MAE among the regression models I tested. On the held-out records, its MAE was 13.37 points and its R² was 0.148. The mean-prediction baseline had a test MAE of 18.67, so the tree did better on MAE in this split, but the result is still limited.
-
-I also tried classifying the three score bands. The model reached 85% accuracy and a macro F1 score of 0.841 on the test set. Since the bands come directly from the spending score, this tells us how well the model reproduces those chosen labels—not whether it can predict future purchases.
-
-Finally, I explored K-means clustering. Of the cluster counts I tested (two to six), six had the highest silhouette score (0.427). The groups were consistent across repeated runs, but that alone does not show that they are useful for business decisions.
-
-## What this analysis can’t tell us
-
-The dataset is small and only describes one set of customer profiles. It does not include purchase history, campaign responses, revenue, or customer lifetime value. Because of that, this project cannot show what caused a spending score, predict campaign results, or estimate whether a discount would make money. The dashboard’s group-based suggestions are ideas to explore, not tested recommendations.
-
-## Run the tests
-
-From the project folder, run:
-
-```bash
-python -m unittest discover -s tests
-```
+See `deliverables/Grahak_Gyaan_Report_Updated.md` for the expanded report.
