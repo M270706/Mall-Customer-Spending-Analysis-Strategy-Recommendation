@@ -41,5 +41,15 @@ class DashboardViewTests(unittest.TestCase):
         self.assertIn(">No Discount<", low_card())
 
 
+class RepeatPurchasePageTests(unittest.TestCase):
+    def test_page_loads_and_segment_filter_works(self) -> None:
+        page = DASHBOARD.parent / "pages" / "1_Repeat_purchases.py"
+        app = AppTest.from_file(str(page), default_timeout=120).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.title[0].value, "Who is likely to buy again?")
+        app.multiselect[0].set_value([]).run()
+        self.assertFalse(app.exception)
+
+
 if __name__ == "__main__":
     unittest.main()
