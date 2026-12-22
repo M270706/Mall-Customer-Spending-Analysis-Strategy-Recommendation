@@ -43,7 +43,7 @@ Persona-linked ideas are hypotheses, not proven recommendations. The dataset can
 app/ dashboard.py, data_validation.py, segmentation.py
 data/ Mall_Customers.csv
 notebooks/ customer_segmentation_analysis.ipynb
-tests/ test_data_validation.py, test_segmentation.py
+tests/ test_data_validation.py, test_segmentation.py, test_dashboard.py, test_notebook.py
 deliverables/ updated Markdown report and existing presentation files
 ```
 

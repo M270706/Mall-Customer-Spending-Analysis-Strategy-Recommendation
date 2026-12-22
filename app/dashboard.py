@@ -9,17 +9,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.segmentation import build_cluster_analysis
-
 from app.data_validation import (
     SEGMENT_STRATEGIES,
     SPENDING_SCORE_BINS,
     SPENDING_SEGMENTS,
     validate_customer_data,
 )
+from app.segmentation import CLUSTER_FEATURES, build_cluster_analysis
 
 SEGMENT_ORDER = list(SPENDING_SEGMENTS)
 SEGMENT_COLORS = {"Low": "#8fa3bf", "Medium": "#e6a84b", "High": "#40b89b"}
+CLUSTER_COLORS = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9"]
+CLUSTER_SYMBOLS = ["circle", "square", "diamond", "triangle-up", "x", "star"]
 
 st.set_page_config(
     page_title="Grahak Gyaan",
@@ -165,6 +166,12 @@ def load_data() -> pd.DataFrame:
     )
     df["Recommended_Strategy"] = df["Spending_Category"].map(SEGMENT_STRATEGIES)
     return df
+
+
+@st.cache_data
+def load_cluster_analysis(data: pd.DataFrame) -> dict:
+    result = build_cluster_analysis(data)
+    return {key: result[key] for key in ("customers", "diagnostics", "personas", "best_k", "silhouette", "stability_ari")}
 
 
 def style_chart(fig, height: int = 360):
@@ -461,7 +468,99 @@ elif page == "Compare groups":
             f"{chosen['Recommended_Strategy'].iloc[0]}. It is based only on the spending-score group and has not been tested."
         )
 
-else:
+elif page == "K-means & personas":
+    st.subheader("Explore K-means groups")
+    st.caption(
+        "Groups are fitted once on all customer records, so filters change which customers you see, not the groups. "
+        "Cluster numbers are labels, not ranks."
+    )
+    analysis = load_cluster_analysis(customers)
+    diagnostics = analysis["diagnostics"]
+    best_k = analysis["best_k"]
+    cluster_names = [f"Cluster {number}" for number in range(best_k)]
+    cluster_colors = dict(zip(cluster_names, CLUSTER_COLORS))
+
+    summary = st.columns(3)
+    summary[0].metric("Groups selected", best_k, help="The highest silhouette score among 2 to 6 groups.")
+    summary[1].metric("Silhouette score", f"{analysis['silhouette']:.3f}", help="Separation between groups. Closer to 1 is clearer.")
+    summary[2].metric("Refit agreement (ARI)", f"{analysis['stability_ari']:.3f}", help="Agreement with a refit using another random seed. 1 means identical groups.")
+
+    left, right = st.columns(2, gap="large")
+    for column, measure, title in (
+        (left, "Inertia (WCSS)", "Elbow check: lower is tighter"),
+        (right, "Silhouette score", "Silhouette check: higher is clearer"),
+    ):
+        fig_check = px.line(diagnostics, x="Clusters", y=measure, markers=True, title=title, labels={"Clusters": "Number of groups"})
+        fig_check.update_traces(line_color="#178f83", marker_size=8)
+        fig_check.add_vline(x=best_k, line_dash="dot", line_color="#718198")
+        fig_check = style_chart(fig_check, 300)
+        fig_check.update_xaxes(dtick=1)
+        column.plotly_chart(fig_check, width="stretch", config={"displayModeBar": False})
+
+    clustered = analysis["customers"].loc[filtered.index].copy()
+    clustered["Cluster"] = "Cluster " + clustered["Cluster"].astype(str)
+    fig_clusters = px.scatter(
+        clustered,
+        x="Annual Income (k$)",
+        y="Spending Score (1-100)",
+        color="Cluster",
+        symbol="Cluster",
+        color_discrete_map=cluster_colors,
+        symbol_map=dict(zip(cluster_names, CLUSTER_SYMBOLS)),
+        category_orders={"Cluster": cluster_names},
+        hover_name="CustomerID",
+        hover_data={"Age": True, "Gender": True},
+        title="Customers by K-means group",
+        labels={"Annual Income (k$)": "Annual income (k$)", "Spending Score (1-100)": "Spending score"},
+    )
+    fig_clusters.update_traces(marker_size=10)
+    fig_clusters = style_chart(fig_clusters, 460)
+    fig_clusters.update_layout(legend_y=1.02, margin_t=80)
+    st.plotly_chart(fig_clusters, width="stretch", config={"displayModeBar": False})
+    st.caption("Age is also used to form the groups, so some overlap on this two-field chart is expected.")
+
+    st.subheader("Group profiles")
+    personas = analysis["personas"]
+    profile = personas.rename(
+        columns={
+            "Average age": "Age",
+            "Average income (k$)": "Annual Income (k$)",
+            "Average spending score": "Spending Score (1-100)",
+        }
+    ).melt(id_vars="Cluster", value_vars=CLUSTER_FEATURES, var_name="Field", value_name="Average")
+    profile["Cluster"] = "Cluster " + profile["Cluster"].astype(str)
+    fig_profiles = px.bar(
+        profile,
+        x="Average",
+        y="Cluster",
+        color="Cluster",
+        facet_col="Field",
+        color_discrete_map=cluster_colors,
+        category_orders={"Cluster": cluster_names},
+        text_auto=".1f",
+        title="Average age, income and score by group",
+    )
+    fig_profiles.for_each_annotation(lambda note: note.update(text=note.text.split("=")[-1]))
+    fig_profiles = style_chart(fig_profiles, 380)
+    fig_profiles.update_layout(showlegend=False, margin_t=80)
+    fig_profiles.update_xaxes(matches=None, title_text="")
+    fig_profiles.update_yaxes(title_text="")
+    st.plotly_chart(fig_profiles, width="stretch", config={"displayModeBar": False})
+    st.dataframe(personas.drop(columns="Illustrative experiment"), width="stretch", hide_index=True)
+    st.caption(
+        "Profiles cover all customers. Personas compare each group's averages with the dataset medians, "
+        "so two groups can share a description; check the numbers too."
+    )
+
+    st.subheader("Ideas to test")
+    st.caption("These are untested ideas. The dataset has no campaign, revenue or margin data to support them.")
+    st.dataframe(
+        personas[["Cluster", "Persona (descriptive)", "Illustrative experiment"]],
+        width="stretch",
+        hide_index=True,
+    )
+
+elif page == "Customer list":
     st.subheader("Customer list")
     st.caption("Search, sort, or download the records that match your filters.")
     search = st.text_input("Find a customer ID", placeholder="For example, 108")
