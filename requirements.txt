@@ -3,6 +3,5 @@ numpy
 pandas
 plotly
 scikit-learn
-seaborn
-shap
+scipy
 streamlit

@@ -1,45 +1,31 @@
 # Grahak Gyaan: Updated Project Report
 
-## 1. Summary
-The first version of this project used the 200-row Mall Customers dataset. This version replaces it with real purchases: a year of grocery shopping and coupon campaigns from The Complete Journey (84.51°). The main finding is that past behaviour predicts coupon use far better than demographics predict spend.
+## 1. Question
+A shop has several coupon campaigns and a limited number of slots in each. Which household should get which campaign?
 
 ## 2. Data
-The source covers 2,469 frequent-shopper households in 2017. Two tables were built from about 1.47 million purchase lines:
+The Complete Journey (84.51°) covers a year of grocery shopping by 2,469 frequent-shopper households in 2017. The model uses 5,296 household-campaign pairs from 18 campaigns. Campaigns that ran past December 2017 were left out because their redemptions are incomplete.
 
-- 801 households with known age and income, with their spend, trips, basket size, discounts and coupon use.
-- 5,296 household-campaign pairs from 18 campaigns, with shopping in the 56 days before each campaign.
+## 3. Step 1: prediction
+Logistic regression predicts whether a household redeems a coupon. Its inputs are spend, trips, discounts and purchases of the couponed products in the 56 days before a campaign, plus earlier campaigns and redemptions.
 
-Purchase times were converted from UTC to US Eastern time so that they line up with campaign dates. Campaigns that ran past December 2017 were left out because their redemptions are incomplete.
+Training campaigns always end before the held-out ones start. Logistic regression beat random forest and gradient boosting on validation data (ROC AUC 0.785, 0.756 and 0.749). On 1,653 later mailings it reached 0.809, against 0.754 for ranking by past redemptions.
 
-## 3. Demographics and spend
-Age, income, household size and children were used to predict annual spend with 5-fold cross-validation. The best model, ridge regression, reached R² of about 0.03. Demographics alone are a poor guide to customer value.
+## 4. Step 2: allocation
+The expected value of a mailing is `chance × (extra profit − coupon cost) − mailing cost`. A linear program picks the plan with the highest total value, where each household gets at most one campaign and each campaign has a slot limit. It is a transportation problem solved with the simplex method.
 
-## 4. K-means groups
-Households were grouped by trips, basket size and discount share. Three groups had the best silhouette score, 0.279. Refits agreed, but the low score means that the groups overlap and should be read as a summary.
+With 100 slots in each of three campaigns, the best plan has a predicted value of $592, against $548 for a rule that keeps taking the best single match. The gain is 7.9%. It rises to 13.7% with 50 slots and almost disappears with 300, because there is little to decide when coupons are plentiful.
 
-## 5. Coupon redemption model
-The model predicts whether a household redeems a coupon from a campaign it was mailed. Training campaigns always end before the held-out ones start. Logistic regression was chosen on an August to September campaign, then scored on 1,653 mailings from October to December.
+The shadow prices show where to add slots: one more is worth about $2.10 in campaign 18 and nothing in campaign 16.
 
-| Method | ROC AUC | PR AUC | Lift in top 20% |
-|---|---:|---:|---:|
-| Logistic regression | 0.809 | 0.533 | 2.96× |
-| Rank by past redemptions | 0.754 | 0.418 | 2.69× |
-| Rank by recent spend | 0.644 | 0.230 | 1.49× |
+## 5. Check against history
+The store really mailed 157 of the plan's pairs. Of these, 45% were redeemed, against 13% of the other mailed pairs. The model had predicted 56%, so the dollar values are probably too high.
 
-The strongest signals are recent spend on the couponed products and earlier redemptions. The highest scores are too confident, so the model works better as a ranking than as an exact chance.
+## 6. Limitations
+- The $10 extra profit and $0.50 mailing cost are assumptions, and the $3.85 coupon cost is a rough estimate.
+- Pairs that were never mailed cannot be checked, so the gain over the simple rule is predicted, not proven.
+- Households were not mailed at random, so a redemption does not prove that the coupon caused extra sales.
+- The data covers one chain, one year and frequent shoppers only.
 
-## 6. Coupon strategy
-A mailing pays off when `redemption rate × (extra profit − coupon cost)` is more than the mailing cost. Assuming a $0.50 mailing and $10 extra profit, with an estimated $3.85 coupon cost, break-even is 8.1%. On the test campaigns, mailing only households above break-even in the model would have been worth $954, against $809 for mailing everyone. These values change with the assumptions.
-
-This replaces the first version's payoff matrix. In that matrix, No Discount paid more whether or not the customer bought, so it could not support discounts for any group.
-
-## 7. Repeat purchases
-A separate model uses UCI Online Retail orders to predict who will order again within 90 days. It reached ROC AUC 0.743, against 0.713 for ranking by spend. See the README for details.
-
-## 8. Limitations
-- Households were not mailed at random. A redemption does not prove that the coupon caused extra sales.
-- The data covers frequent shoppers at one chain for one year.
-- Mailing cost and extra profit are assumptions.
-
-## 9. Next step
-Run or find a campaign with a randomised control group to measure the extra sales that coupons cause.
+## 7. Next step
+Test the plan in a campaign with a randomised control group.
