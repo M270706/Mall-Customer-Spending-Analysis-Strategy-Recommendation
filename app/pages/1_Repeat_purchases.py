@@ -56,7 +56,7 @@ st.markdown('<div class="eyebrow">Grahak Gyaan · Real orders</div>', unsafe_all
 st.title("Who is likely to buy again?")
 st.markdown(
     '<div class="subtitle">Real orders from a UK online gift retailer, December 2010 to December 2011. '
-    "This is a separate dataset from the mall customers.</div>",
+    "This is a separate dataset from the grocery households.</div>",
     unsafe_allow_html=True,
 )
 

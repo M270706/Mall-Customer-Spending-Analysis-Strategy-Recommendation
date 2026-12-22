@@ -1,48 +1,45 @@
-# Grahak Gyaan — Updated Project Report
+# Grahak Gyaan: Updated Project Report
 
-## 1. Abstract
-This project analyses 200 mall customer records using exploratory data analysis, spending-score band comparisons, supervised baseline models and K-means clustering. An interactive Streamlit dashboard supports profile exploration, cluster diagnostics and descriptive persona summaries.
+## 1. Summary
+The first version of this project used the 200-row Mall Customers dataset. This version replaces it with real purchases: a year of grocery shopping and coupon campaigns from The Complete Journey (84.51°). The main finding is that past behaviour predicts coupon use far better than demographics predict spend.
 
-## 2. Dataset and scope
-The dataset contains CustomerID, Gender, Age, Annual Income (k$) and Spending Score (1-100). CustomerID is an identifier and is excluded from model features. The data has no transaction history, visit dates, campaign exposure, response, revenue, margin or customer lifetime value. Conclusions therefore apply only to this dataset.
+## 2. Data
+The source covers 2,469 frequent-shopper households in 2017. Two tables were built from about 1.47 million purchase lines:
 
-## 3. Data preparation
-The validation module checks required columns, missing values, blank or duplicate customer IDs, non-numeric values and numeric bounds. Plausible outliers are not automatically removed. Spending-score bands are Low (1–39), Medium (40–69) and High (70–100); these are descriptive cutoffs, not learned clusters.
+- 801 households with known age and income, with their spend, trips, basket size, discounts and coupon use.
+- 5,296 household-campaign pairs from 18 campaigns, with shopping in the 56 days before each campaign.
 
-## 4. K-means methodology
-Age, Annual Income and Spending Score are standardised with StandardScaler. K-means is fitted for k=2 to k=6 with a fixed random seed and multiple initialisations. Inertia (WCSS) and silhouette scores are inspected. Repeated-fit agreement is assessed with Adjusted Rand Index (ARI). In the recorded notebook run, k=6 had the highest silhouette score (0.427), and repeated fits had high agreement (mean ARI 0.999, minimum 0.989). This is evidence of repeatability for this dataset and configuration, not proof of business validity.
+Purchase times were converted from UTC to US Eastern time so that they line up with campaign dates. Campaigns that ran past December 2017 were left out because their redemptions are incomplete.
 
-## 5. Customer personas
-Personas are generated from cluster means for age, income and spending score using the median age, income quartiles and the spending-score band cutoffs, giving low, mid and high levels for income and spending. Labels are descriptive and do not claim customer motivations. Each cluster should be reviewed using its numerical profile and size. Cluster numbers are arbitrary and are not ranks.
+## 3. Demographics and spend
+Age, income, household size and children were used to predict annual spend with 5-fold cross-validation. The best model, ridge regression, reached R² of about 0.03. Demographics alone are a poor guide to customer value.
 
-## 6. Supervised model evaluation
-### Regression
-The target is recorded spending score; input features are Age, Gender and Annual Income. The notebook compares a mean baseline, linear regression and a shallow decision tree using 5-fold cross-validation. The selected shallow tree recorded held-out MAE 13.37 and R² 0.148; the mean baseline held-out MAE was 18.67. The low R² indicates limited explanatory/predictive performance.
+## 4. K-means groups
+Households were grouped by trips, basket size and discount share. Three groups had the best silhouette score, 0.279. Refits agreed, but the low score means that the groups overlap and should be read as a summary.
 
-### Classification
-The target is the manually defined spending-score band. A most-frequent baseline is compared with a shallow decision tree. Recorded test accuracy was 85% and macro F1 was 0.841. Since labels are derived from the spending score, this evaluates reproduction of chosen cutoffs, not future purchase prediction. Class-level performance differs, so accuracy alone is insufficient.
+## 5. Coupon redemption model
+The model predicts whether a household redeems a coupon from a campaign it was mailed. Training campaigns always end before the held-out ones start. Logistic regression was chosen on an August to September campaign, then scored on 1,653 mailings from October to December.
 
-## 7. Business interpretation and experiments
-Illustrative ideas may include testing loyalty benefits for a higher-spending cluster, premium assortment or service for a higher-income cluster, and low-cost engagement or discovery content for another cluster. These are hypotheses only. No campaign response, cost, margin or transaction data is available to validate them. Any rollout should be evaluated with a randomised holdout where feasible and measured on incremental outcomes and profitability.
+| Method | ROC AUC | PR AUC | Lift in top 20% |
+|---|---:|---:|---:|
+| Logistic regression | 0.809 | 0.533 | 2.96× |
+| Rank by past redemptions | 0.754 | 0.418 | 2.69× |
+| Rank by recent spend | 0.644 | 0.230 | 1.49× |
 
-### Discount payoff model
-For each spending-score band, the expected payoff of an action is `p × payoff if the customer buys + (1 − p) × payoff if not`. The payoffs are +80 / 0 for No Discount and +50 / −10 for Discount. No Discount is better in both outcomes, so a discount pays only when it raises the purchase chance above a break-even point.
+The strongest signals are recent spend on the couponed products and earlier redemptions. The highest scores are too confident, so the model works better as a ranking than as an exact chance.
 
-| Band | Assumed chance without / with discount | Expected payoff without / with | Break-even chance | Action |
-|---|---|---|---|---|
-| Low | 10% / 35% | 8 / 11 | 30% | Discount |
-| Medium | 30% / 65% | 24 / 29 | 57% | Discount |
-| High | 80% / 85% | 64 / 41 | Not reachable | No Discount |
+## 6. Coupon strategy
+A mailing pays off when `redemption rate × (extra profit − coupon cost)` is more than the mailing cost. Assuming a $0.50 mailing and $10 extra profit, with an estimated $3.85 coupon cost, break-even is 8.1%. On the test campaigns, mailing only households above break-even in the model would have been worth $954, against $809 for mailing everyone. These values change with the assumptions.
 
-The payoffs and chances are assumptions, chosen to illustrate the strategy rather than measured. This is an expected-payoff decision model inspired by game theory, not an equilibrium analysis.
+This replaces the first version's payoff matrix. In that matrix, No Discount paid more whether or not the customer bought, so it could not support discounts for any group.
 
-## 8. Dashboard updates
-A Discount strategy view lets the user change every payoff and purchase chance and see the recommended action, break-even point and total payoff for each policy.
+## 7. Repeat purchases
+A separate model uses UCI Online Retail orders to predict who will order again within 90 days. It reached ROC AUC 0.743, against 0.713 for ranking by spend. See the README for details.
 
-The existing At a glance, Compare groups and Customer list views are retained. A K-means & personas view adds WCSS and silhouette comparisons, a cluster scatter plot, descriptive persona table, cluster profile chart and clearly caveated experiment ideas. Customer search, filters, sorting and CSV export remain available.
+## 8. Limitations
+- Households were not mailed at random. A redemption does not prove that the coupon caused extra sales.
+- The data covers frequent shoppers at one chain for one year.
+- Mailing cost and extra profit are assumptions.
 
-## 9. Limitations
-The dataset is small and static. Clustering is sensitive to feature selection and scaling. Silhouette and ARI do not establish business usefulness. Model results come from a single train/test split and should be treated as exploratory. The analysis cannot infer causation, campaign lift, future purchase behaviour or customer lifetime value.
-
-## 10. Conclusion
-Grahak Gyaan is a useful academic and portfolio demonstration of data validation, exploratory analysis, supervised model evaluation, unsupervised clustering and dashboard development. Stronger business conclusions require larger representative data with transaction, time, campaign and financial outcomes.
+## 9. Next step
+Run or find a campaign with a randomised control group to measure the extra sales that coupons cause.

@@ -1,14 +1,61 @@
-# Grahak Gyaan — Mall Customer Segmentation & Spending Analysis
+# Grahak Gyaan: Customer Insights from Real Shopping Data
 
-Grahak Gyaan is an academic and portfolio project exploring mall customer profiles, spending-score bands, exploratory K-means clustering and an interactive Streamlit dashboard.
+Grahak Gyaan explores how real customers shop, who redeems coupons and who orders again. It is an academic and portfolio project with a Streamlit dashboard, not a production system.
 
-> Scope: an exploratory analysis of 200 mall records, plus a repeat-purchase model on 21,785 real invoices from an online retailer. Neither is a production system.
+> The first version used the 200-row Mall Customers dataset. That dataset and the analysis built on it have been replaced with real purchase data. The original Word, PDF and PowerPoint files in `deliverables/` still describe the first version.
+
+## Key results
+
+| Question | Result |
+|---|---|
+| Can age, income and family size predict spend? | Barely: R² about 0.03 |
+| Who will redeem a mailed coupon? | ROC AUC 0.809 on later campaigns; best simple baseline 0.754 |
+| Who will order again within 90 days? (separate retailer) | ROC AUC 0.743; spend ranking 0.713 |
+
+## Household data
+
+[The Complete Journey](https://github.com/bradleyboehmke/completejourney) (84.51°) covers a year of grocery shopping by 2,469 frequent-shopper households in 2017, with coupon campaigns.
+
+- `data/households.csv`: 801 households with known age and income, with spend, trips, basket size, discounts and coupon use.
+- `data/coupon_mailings.csv`: 5,296 household-campaign pairs from the 18 campaigns that started from March and ended by December 2017.
+
+To rebuild both files, follow the steps at the top of `scripts/prepare_complete_journey.py`.
+
+## Coupon model
+
+- **Features:** spend, trips, discounts and purchases of the couponed products in the 56 days before a campaign, plus earlier campaigns and redemptions.
+- **No future data:** training campaigns end before the validation or test campaigns start.
+- **Model choice:** logistic regression beat random forest and gradient boosting on an August to September campaign (ROC AUC 0.785, 0.756 and 0.749). It was then scored on the test campaigns.
+
+| Test: 1,653 mailings, October to December | ROC AUC | PR AUC | Lift in top 20% |
+|---|---:|---:|---:|
+| Logistic regression | 0.809 | 0.533 | 2.96× |
+| Rank by past redemptions | 0.754 | 0.418 | 2.69× |
+| Rank by recent spend | 0.644 | 0.230 | 1.49× |
+
+16% of test mailings were redeemed. The model's highest scores are too confident, so it is better used as a ranking.
+
+## Coupon strategy
+
+A mailing pays off when `redemption rate × (extra profit − coupon cost)` is more than the mailing cost. With a $0.50 mailing, a $3.85 coupon cost and $10 extra profit, the break-even redemption rate is 8.1%.
+
+| Policy on the test campaigns | Mailings | Redeemed | Net value |
+|---|---:|---:|---:|
+| Everyone mailed | 1,653 | 266 | $809 |
+| Spend groups above break-even | 1,079 | 217 | $795 |
+| Model above break-even | 983 | 235 | $954 |
+
+Redemptions are real, but the mailing cost and extra profit are assumptions and the coupon cost is a rough estimate. Change them in the dashboard. This replaces the first version's fixed payoff matrix, which could not justify its own discount advice.
+
+## K-means groups
+
+Households are grouped by trips, basket size and discount share. Three groups gave the best silhouette score, but it is only 0.279: the groups overlap and are a summary, not distinct customer types.
 
 ## Repeat-purchase model (real orders)
 
 The **Repeat purchases** page answers one question: who is likely to order again in the next 90 days?
 
-- **Data:** [UCI Online Retail](https://doi.org/10.24432/C5BW33), 541,909 invoice lines from a UK online gift retailer, December 2010 to December 2011. It is unrelated to the mall dataset.
+- **Data:** [UCI Online Retail](https://doi.org/10.24432/C5BW33), 541,909 invoice lines from a UK online gift retailer, December 2010 to December 2011. It is separate from the grocery households.
 - **Cleaning:** removes duplicate lines, lines without a customer ID, fees and postage, and zero prices. Cancellations are netted against spend. The result is 21,785 invoices from 4,362 customers.
 - **Segments:** recency, frequency and money (RFM) scores with hand-written rules. "Champions" are 28% of customers and 69% of net spend.
 - **No future data in features:** features use only orders before a cutoff date, and training label windows end before the test period begins.
@@ -31,82 +78,32 @@ The cleaned invoices are in `data/online_retail_orders.csv.gz`. To rebuild them,
 
 ## Dashboard
 
-- **At a glance:** customer counts, average age/income/score and distribution charts.
-- **Compare groups:** compare manually defined Low, Medium and High spending-score bands.
-- **K-means & personas:** compare k=2–6 using WCSS and silhouette, inspect cluster scatter, descriptive personas and illustrative experiments.
-- **Discount strategy:** set the payoff matrix and purchase chances, then compare the expected payoff of discounting each score band.
-- **Customer list:** search by customer ID, sort records and export filtered data to CSV.
-
-The original dashboard views and customer filtering/export workflow are retained.
-
-## Mall dataset
-
-`data/Mall_Customers.csv` contains 200 records: CustomerID, Gender, Age, Annual Income (k$), and Spending Score (1-100). CustomerID is excluded from model features. There is no transaction history, visit dates, campaign exposure/response, revenue, margin or customer lifetime value.
-
-## Mall analysis
-
-### Spending-score bands
-Low: 1–39; Medium: 40–69; High: 70–100. These are manually chosen descriptive cutoffs, not natural customer types or value tiers.
-
-### K-means
-Age, Annual Income and Spending Score are standardised before fitting. Candidate k values 2–6 are compared using inertia/WCSS and silhouette score. Repeated-fit agreement is inspected with Adjusted Rand Index (ARI). The recorded notebook run selected k=6 with silhouette 0.427 and high repeated-fit agreement. Cluster IDs are arbitrary, not ranks. Silhouette and ARI are diagnostics, not proof of business usefulness.
-
-### Personas
-Dashboard persona labels summarise each cluster's average age, income and spending score as younger/older (median age), low/mid/high income (quartiles) and low/mid/high spending (the score-band cutoffs). They are descriptive shorthand, not validated demographic identities or predictive customer types. Inspect the numerical profile before interpreting them.
-
-### Discount strategy
-`app/payoff.py` compares two actions for each score band using expected payoff:
-
-| Action | Customer buys | Customer doesn't buy |
-|---|---:|---:|
-| No Discount | +80 | 0 |
-| Discount | +50 | -10 |
-
-No Discount pays more in both columns, so a discount is worthwhile only if it raises the chance of buying enough. The model therefore also needs a purchase chance with and without a discount for each band, and reports the break-even chance.
-
-All payoffs and purchase chances are assumptions. The default chances were picked to illustrate the report's strategy (No Discount for High, Discount for Low and Medium), so matching it is not evidence. This is an expected-payoff decision model inspired by game theory; it does not model customers as strategic players or compute an equilibrium.
-
-### Model evaluation
-Regression compares mean baseline, linear regression and shallow decision tree. The target is recorded spending score; metrics include cross-validation MAE and held-out MAE, RMSE and R². Recorded results: tree MAE 13.37 and R² 0.148; mean baseline MAE 18.67.
-
-Classification compares a most-frequent baseline and shallow decision tree for the manually defined score bands. Recorded test accuracy was 85% and macro F1 0.841. This reproduces chosen labels, not future purchases. Results are based on a small holdout split.
-
-## Business interpretation
-
-Persona-linked ideas are hypotheses, not proven recommendations. The dataset cannot establish campaign lift, incremental revenue, profitability or lifetime value. A meaningful campaign evaluation needs exposure, response, transactions, costs and margins, ideally with a randomised holdout.
-
-## Project structure
-
-```text
-app/ dashboard.py, data_validation.py, segmentation.py, payoff.py, retail.py, theme.py
-     pages/1_Repeat_purchases.py
-data/ Mall_Customers.csv, online_retail_orders.csv.gz
-notebooks/ customer_segmentation_analysis.ipynb, repeat_purchase_model.ipynb
-scripts/ prepare_online_retail.py
-tests/ test_data_validation.py, test_segmentation.py, test_payoff.py, test_retail.py, test_dashboard.py, test_notebook.py
-deliverables/ updated Markdown report and existing presentation files
-```
+- **At a glance** and **Compare groups:** spend, trips, baskets and coupon use, with filters.
+- **K-means & personas:** group diagnostics and profiles.
+- **Coupon model:** test results, calibration and what moves the score.
+- **Coupon strategy:** adjustable costs, break-even rate and policy comparison.
+- **Household list:** search and CSV download.
+- **Repeat purchases** (separate page): RFM segments, scores and SHAP explanations.
 
 ## Run locally
 
 ```bash
 python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-# macOS/Linux:
-source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 streamlit run app/dashboard.py
 ```
 
-Run tests: `python -m unittest discover -s tests -v`
+Run the tests with `python -m unittest discover -s tests`.
 
-## Limitations and next steps
+## Limitations
 
-The dataset is small and static; no future behaviour or campaign impact can be inferred. Clustering depends on feature choices, scaling and initialisation. Future work should use larger representative data with transaction, temporal, campaign and financial outcomes, and validate marketing experiments.
-
-See `deliverables/Grahak_Gyaan_Report_Updated.md` for the expanded report.
+- Households were not mailed at random, so redemption does not prove a coupon caused extra sales. That needs a randomised control group.
+- The households are frequent shoppers at one chain, over one year.
+- Demographics are known for only 801 of 2,469 households.
 
 ## Credits
 
 - Original project (Semester IV, 2025–26): Mehi Manswa Bhagat and Dipanshu Yadav.
 - Online Retail data: Chen, D. (2015). *Online Retail* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33. Licensed under CC BY 4.0; cleaned and summarised to one row per invoice here.
+- The Complete Journey: 84.51°, from the `completejourney` R package by Brad Boehmke and Steven M. Mortimer (CC0). Summarised to household and mailing level here.

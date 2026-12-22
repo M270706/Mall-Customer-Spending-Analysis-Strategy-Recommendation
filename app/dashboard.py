@@ -3,533 +3,272 @@ from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.data_validation import (
-    SEGMENT_STRATEGIES,
-    SPENDING_SCORE_BINS,
-    SPENDING_SEGMENTS,
-    validate_customer_data,
-)
-from app.payoff import (
-    DEFAULT_PURCHASE_CHANCES,
-    DISCOUNT,
-    NO_DISCOUNT,
-    Payoffs,
-    compare_policies,
-    recommend_strategies,
-)
-from app.segmentation import CLUSTER_FEATURES, build_cluster_analysis
+from app import coupons
+from app.households import AGE_ORDER, INCOME_ORDER, SIZE_ORDER, SPEND_BANDS, load_households
+from app.segmentation import build_cluster_analysis
 from app.theme import apply_theme, insight_card, style_chart
 
-SEGMENT_ORDER = list(SPENDING_SEGMENTS)
-SEGMENT_COLORS = {"Low": "#8fa3bf", "Medium": "#e6a84b", "High": "#40b89b"}
+BAND_COLORS = {"Low": "#8fa3bf", "Medium": "#e6a84b", "High": "#40b89b"}
 CLUSTER_COLORS = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9"]
 CLUSTER_SYMBOLS = ["circle", "square", "diamond", "triangle-up", "x", "star"]
+TEAL, INK = "#178f83", "#17283f"
+CHART = {"width": "stretch", "config": {"displayModeBar": False}}
+VIEWS = ["At a glance", "Compare groups", "K-means & personas", "Coupon model", "Coupon strategy", "Household list"]
 
-st.set_page_config(
-    page_title="Grahak Gyaan",
-    page_icon="◈",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
+st.set_page_config(page_title="Grahak Gyaan", page_icon="◈", layout="wide", initial_sidebar_state="expanded")
 apply_theme()
 
-
-@st.cache_data
-def load_data() -> pd.DataFrame:
-    data_path = PROJECT_ROOT / "data" / "Mall_Customers.csv"
-    if not data_path.is_file():
-        raise FileNotFoundError(f"Customer dataset not found: {data_path}")
-
-    df = validate_customer_data(pd.read_csv(data_path))
-
-    df["Spending_Category"] = pd.cut(
-        df["Spending Score (1-100)"],
-        bins=SPENDING_SCORE_BINS,
-        labels=SEGMENT_ORDER,
-        right=False,
-        include_lowest=True,
-    )
-    df["Recommended_Strategy"] = df["Spending_Category"].map(SEGMENT_STRATEGIES)
-    return df
+cached_households = st.cache_data(load_households)
+cached_clusters = st.cache_data(build_cluster_analysis)
 
 
-@st.cache_data
-def load_cluster_analysis(data: pd.DataFrame) -> dict:
-    result = build_cluster_analysis(data)
-    return {key: result[key] for key in ("customers", "diagnostics", "personas", "best_k", "silhouette", "stability_ari")}
+@st.cache_data(show_spinner="Training and testing the coupon model...")
+def cached_coupon_results() -> dict:
+    return coupons.evaluate_on_test(coupons.load_mailings())
 
 
 try:
-    customers = load_data()
+    households = cached_households()
 except (FileNotFoundError, ValueError) as error:
-    st.error(f"Unable to load the customer dataset: {error}")
+    st.error(f"Unable to load the household dataset: {error}")
     st.stop()
 
 with st.sidebar:
     st.markdown('<div class="brand-mark">GRAHAK<span class="brand-dot"> GYAAN</span></div>', unsafe_allow_html=True)
     st.markdown('<div class="section-label">Narrow your view</div>', unsafe_allow_html=True)
-    st.caption("Choose a few filters to update the charts and customer list.")
-
-    age_range = st.slider(
-        "Age range",
-        min_value=int(customers["Age"].min()),
-        max_value=int(customers["Age"].max()),
-        value=(int(customers["Age"].min()), int(customers["Age"].max())),
-        help="Show customers within this age range.",
-    )
-    income_range = st.slider(
-        "Annual income range (k$)",
-        min_value=int(customers["Annual Income (k$)"].min()),
-        max_value=int(customers["Annual Income (k$)"].max()),
-        value=(
-            int(customers["Annual Income (k$)"].min()),
-            int(customers["Annual Income (k$)"].max()),
-        ),
-        help="Annual income is shown in thousands of dollars.",
-    )
-    genders = st.multiselect(
-        "Gender",
-        options=sorted(customers["Gender"].dropna().unique().tolist()),
-        default=sorted(customers["Gender"].dropna().unique().tolist()),
-    )
-    categories = st.multiselect(
-        "Spending score group",
-        options=SEGMENT_ORDER,
-        default=SEGMENT_ORDER,
-        help="Groups use the dataset's spending score: Low below 40, Medium 40–69, and High 70 or above.",
-    )
+    st.caption("Filters apply to every view except the two coupon views.")
+    ages = st.multiselect("Age group", AGE_ORDER, default=AGE_ORDER)
+    lowest, highest = st.select_slider("Income range ($)", INCOME_ORDER, value=(INCOME_ORDER[0], INCOME_ORDER[-1]))
+    sizes = st.multiselect("People in household", SIZE_ORDER, default=SIZE_ORDER)
+    bands = st.multiselect("Spend group", SPEND_BANDS, default=SPEND_BANDS, help="Three equal-sized groups by 2017 spend.")
     st.divider()
-    st.caption(f"{len(customers):,} customer records")
-    st.caption("Dataset: Mall_Customers.csv")
+    st.caption(f"{len(households):,} households")
+    st.caption("Data: The Complete Journey, 84.51°")
 
-filtered = customers[
-    customers["Age"].between(*age_range)
-    & customers["Annual Income (k$)"].between(*income_range)
-    & customers["Gender"].isin(genders)
-    & customers["Spending_Category"].isin(categories)
+incomes = INCOME_ORDER[INCOME_ORDER.index(lowest): INCOME_ORDER.index(highest) + 1]
+filtered = households[
+    households["age"].isin(ages) & households["income"].isin(incomes)
+    & households["household_size"].isin(sizes) & households["spend_band"].isin(bands)
 ].copy()
 
-st.markdown('<div class="eyebrow">Grahak Gyaan · Customer analysis</div>', unsafe_allow_html=True)
+st.markdown('<div class="eyebrow">Grahak Gyaan · Real household shopping</div>', unsafe_allow_html=True)
 st.title("A closer look at your customers.")
 st.markdown(
-    '<div class="subtitle">Explore customer profiles, compare spending-score groups, and see how the dataset is distributed.</div>',
+    '<div class="subtitle">A year of real grocery purchases and coupon campaigns from frequent shoppers, 2017.</div>',
     unsafe_allow_html=True,
 )
+page = st.radio("Choose a view", VIEWS, horizontal=True, label_visibility="collapsed")
 
-page = st.radio(
-    "Choose a view",
-    ["At a glance", "Compare groups", "K-means & personas", "Discount strategy", "Customer list"],
-    horizontal=True,
-    label_visibility="collapsed",
-)
-
-if filtered.empty:
-    st.info("No customers match these filters. Widen your age, income, gender, or segment selection.")
+if filtered.empty and not page.startswith("Coupon"):
+    st.info("No households match these filters. Widen your age, income, household size or spend selection.")
     st.stop()
 
-customer_count = len(filtered)
-avg_age = filtered["Age"].mean()
-avg_income = filtered["Annual Income (k$)"].mean()
-avg_score = filtered["Spending Score (1-100)"].mean()
-high_share = filtered["Spending_Category"].eq("High").mean() * 100
-
 if page == "At a glance":
-    metric_cols = st.columns(4)
-    metric_cols[0].metric("Customers", f"{customer_count:,}", help=f"Filtered from {len(customers):,} total customers.")
-    metric_cols[1].metric("Avg. age", f"{avg_age:.1f}", help="Average customer age in years.")
-    metric_cols[2].metric("Avg. income", f"${avg_income:.1f}k", help="Average annual income, in thousands of dollars.")
-    metric_cols[3].metric("Avg. score", f"{avg_score:.1f}", help="Average spending score, out of 100.")
+    cards = st.columns(4)
+    cards[0].metric("Households", f"{len(filtered):,}")
+    cards[1].metric("Median annual spend", f"${filtered['annual_spend'].median():,.0f}")
+    cards[2].metric("Median trips a year", f"{filtered['trips'].median():,.0f}")
+    cards[3].metric("Redeemed a coupon", f"{filtered['coupons_redeemed'].gt(0).mean():.0%}")
 
-    chart_left, chart_right = st.columns([1, 1.65], gap="large")
-    with chart_left:
-        counts = (
-            filtered["Spending_Category"]
-            .value_counts()
-            .reindex(SEGMENT_ORDER, fill_value=0)
-            .rename_axis("Segment")
-            .reset_index(name="Customers")
-        )
-        fig_mix = px.pie(
-            counts,
-            names="Segment",
-            values="Customers",
-            hole=0.68,
-            color="Segment",
-            color_discrete_map=SEGMENT_COLORS,
-            title="Segment mix",
-        )
-        fig_mix.update_traces(
-            textposition="inside",
-            textinfo="percent",
-            hovertemplate="%{label}<br>%{value} customers (%{percent})<extra></extra>",
-        )
-        fig_mix.add_annotation(
-            text=f"<b>{customer_count:,}</b><br><span style='font-size:11px'>customers</span>",
-            x=0.5,
-            y=0.5,
-            showarrow=False,
-            font=dict(size=19, color="#17283f"),
-        )
-        fig_mix.update_layout(showlegend=False)
-        st.plotly_chart(style_chart(fig_mix), width="stretch", config={"displayModeBar": False})
-
-    with chart_right:
-        color_by = st.selectbox("Group points by", ["Spending score group", "Gender"], key="overview_color")
-        color_column = "Spending_Category" if color_by == "Spending score group" else "Gender"
-        color_map = SEGMENT_COLORS if color_by == "Spending score group" else {"Female": "#8e79c6", "Male": "#4c8ebf"}
-        legend_labels = SEGMENT_ORDER if color_by == "Spending score group" else ["Female", "Male"]
-        legend_items = "".join(
-            '<span class="chart-legend-item">'
-            f'<span class="chart-legend-dot" style="background:{color_map[label]}"></span>'
-            f"{label}</span>"
-            for label in legend_labels
-        )
-        st.markdown(
-            f'<div class="chart-legend" aria-label="{color_by} legend">{legend_items}</div>',
-            unsafe_allow_html=True,
-        )
-        fig_scatter = px.scatter(
-            filtered,
-            x="Annual Income (k$)",
-            y="Spending Score (1-100)",
-            color=color_column,
-            color_discrete_map=color_map,
-            size="Age",
-            size_max=17,
-            hover_name="CustomerID",
-            hover_data={
-                "Gender": True,
-                "Age": True,
-                "Annual Income (k$)": ":.0f",
-                "Spending Score (1-100)": True,
-                "Spending_Category": True,
-                "CustomerID": False,
-            },
-            title="Annual income and spending score",
-            labels={
-                "Annual Income (k$)": "Annual income (k$)",
-                "Spending Score (1-100)": "Spending score",
-                "Spending_Category": "Segment",
-            },
-            category_orders={color_column: legend_labels},
-            opacity=0.82,
-        )
-        styled_scatter = style_chart(fig_scatter)
-        styled_scatter.update_layout(showlegend=False)
-        st.plotly_chart(styled_scatter, width="stretch", config={"displayModeBar": False})
+    left, right = st.columns(2, gap="large")
+    with left:
+        by_income = filtered.groupby("income", observed=True)["annual_spend"].agg(["median", "size"]).reset_index()
+        fig = px.bar(by_income, x="median", y="income", title="Median annual spend by income", text_auto="$,.0f",
+                     hover_data={"size": True}, labels={"median": "Median spend ($)", "income": "", "size": "Households"},
+                     category_orders={"income": INCOME_ORDER})
+        fig.update_traces(marker_color=TEAL)
+        st.plotly_chart(style_chart(fig, 460), **CHART)
+    with right:
+        fig = px.scatter(filtered, x="trips", y="average_basket", color="spend_band", color_discrete_map=BAND_COLORS,
+                         category_orders={"spend_band": SPEND_BANDS}, log_x=True, log_y=True, opacity=0.75,
+                         hover_name="household_id", hover_data={"annual_spend": ":$,.0f"}, title="Trips and basket size",
+                         labels={"trips": "Trips in 2017 (log scale)", "average_basket": "Average basket, $ (log scale)",
+                                 "spend_band": "Spend group", "annual_spend": "Annual spend"})
+        fig = style_chart(fig, 460)
+        fig.update_layout(legend_y=1.02, margin_t=80)
+        fig.update_xaxes(tickvals=[20, 50, 100, 200, 500])
+        fig.update_yaxes(tickvals=[5, 10, 20, 50, 100])
+        st.plotly_chart(fig, **CHART)
 
     st.subheader("A few quick observations")
-    leaders = filtered["Spending_Category"].value_counts()
-    largest_segment = leaders.idxmax() if not leaders.empty else "N/A"
-    largest_count = int(leaders.max()) if not leaders.empty else 0
-    insight_cols = st.columns(3)
-    insight_cols[0].markdown(
-        insight_card("Largest score group", largest_segment, f"{largest_count:,} customers in this view"),
-        unsafe_allow_html=True,
-    )
-    insight_cols[1].markdown(
-        insight_card("Customers in the high group", f"{high_share:.1f}%", "Spending score of 70 or above"),
-        unsafe_allow_html=True,
-    )
-    insight_cols[2].markdown(
-        insight_card("Average customer age", f"{avg_age:.1f} years", f"Across {customer_count:,} filtered customers"),
-        unsafe_allow_html=True,
-    )
+    top = filtered.nlargest(max(1, round(len(filtered) * 0.2)), "annual_spend")["annual_spend"].sum() / filtered["annual_spend"].sum()
+    cards = st.columns(3)
+    cards[0].markdown(insight_card("Top 20% of households", f"{top:.0%} of spend", "Share of spend in this view"), unsafe_allow_html=True)
+    cards[1].markdown(insight_card("Median basket", f"${filtered['average_basket'].median():,.2f}", "Average spend per trip"), unsafe_allow_html=True)
+    cards[2].markdown(insight_card("Store brands", f"{filtered['store_brand_share'].median():.0%} of spend", "Median household"), unsafe_allow_html=True)
+    st.caption("Some income groups are very small, such as 5 households at 200-249K, so their medians are uncertain.")
 
 elif page == "Compare groups":
-    st.subheader("Compare spending-score groups")
-    st.caption("These groups describe the score in this dataset; they are not measures of customer lifetime value.")
-
-    segment_counts = (
-        filtered["Spending_Category"]
-        .value_counts()
-        .reindex(SEGMENT_ORDER, fill_value=0)
-        .rename_axis("Segment")
-        .reset_index(name="Customers")
-    )
-    selected_segment = st.selectbox(
-        "Choose a group",
-        options=SEGMENT_ORDER,
-        index=SEGMENT_ORDER.index(segment_counts.loc[segment_counts["Customers"].idxmax(), "Segment"])
-        if segment_counts["Customers"].max() > 0
-        else 0,
-    )
-
-    left, right = st.columns([1, 1.4], gap="large")
-    with left:
-        fig_segments = px.bar(
-            segment_counts,
-            x="Segment",
-            y="Customers",
-            color="Segment",
-            color_discrete_map=SEGMENT_COLORS,
-            title="Customers per score group",
-            text="Customers",
-            category_orders={"Segment": SEGMENT_ORDER},
-        )
-        fig_segments.update_traces(textposition="outside", marker_line_width=0)
-        fig_segments.update_layout(showlegend=False)
-        st.plotly_chart(style_chart(fig_segments, 360), width="stretch", config={"displayModeBar": False})
-    with right:
-        fig_profile = px.box(
-            filtered,
-            x="Spending_Category",
-            y="Age",
-            color="Spending_Category",
-            color_discrete_map=SEGMENT_COLORS,
-            points="outliers",
-            title="Age range within each group",
-            labels={"Spending_Category": "Segment", "Age": "Customer age (years)"},
-            category_orders={"Spending_Category": SEGMENT_ORDER},
-        )
-        fig_profile.update_layout(showlegend=False)
-        st.plotly_chart(style_chart(fig_profile, 360), width="stretch", config={"displayModeBar": False})
-
-    chosen = filtered[filtered["Spending_Category"] == selected_segment]
-    if chosen.empty:
-        st.info(f"No {selected_segment.lower()}-segment customers match the current filters.")
-    else:
-        st.markdown(f'<div class="section-label">{selected_segment} group at a glance</div>', unsafe_allow_html=True)
-        stats = st.columns(4)
-        stats[0].metric("Customers", f"{len(chosen):,}")
-        stats[1].metric("Average age", f"{chosen['Age'].mean():.1f}")
-        stats[2].metric("Average income (k$)", f"${chosen['Annual Income (k$)'].mean():.1f}")
-        stats[3].metric("Average score", f"{chosen['Spending Score (1-100)'].mean():.1f}/100")
-        st.caption(
-            "An idea to consider: "
-            f"{chosen['Recommended_Strategy'].iloc[0]}. It is based only on the spending-score group and has not been tested."
-        )
+    st.subheader("Compare spend groups")
+    st.caption("Groups split all 801 households into three equal parts by 2017 spend. Heavier shoppers were also mailed more campaigns.")
+    summary = filtered.groupby("spend_band", observed=False).agg(
+        Households=("household_id", "size"), Spend=("annual_spend", "median"), Trips=("trips", "median"),
+        Basket=("average_basket", "median"), Discount=("discount_share", "median"),
+        Campaigns=("campaigns_received", "median"), Redeemed=("coupons_redeemed", lambda values: values.gt(0).mean()),
+    ).reset_index()
+    for column, field, title, style in zip(
+        st.columns(3, gap="large"), ("Trips", "Basket", "Redeemed"),
+        ("Median trips a year", "Median basket ($)", "Redeemed at least one coupon"), (",.0f", "$,.0f", ".0%"),
+    ):
+        fig = px.bar(summary, x="spend_band", y=field, color="spend_band", color_discrete_map=BAND_COLORS, title=title,
+                     text_auto=style, category_orders={"spend_band": SPEND_BANDS}, labels={"spend_band": "Spend group", field: ""})
+        fig = style_chart(fig, 340)
+        fig.update_layout(showlegend=False)
+        fig.update_yaxes(tickformat=style)
+        column.plotly_chart(fig, **CHART)
+    st.dataframe(summary, width="stretch", hide_index=True, column_config={
+        "spend_band": "Spend group",
+        "Spend": st.column_config.NumberColumn("Median spend ($)", format="%.0f"),
+        "Trips": st.column_config.NumberColumn("Median trips", format="%.0f"),
+        "Basket": st.column_config.NumberColumn("Median basket ($)", format="%.2f"),
+        "Discount": st.column_config.NumberColumn("Median discount share", format="percent"),
+        "Campaigns": st.column_config.NumberColumn("Median campaigns received", format="%.0f"),
+        "Redeemed": st.column_config.NumberColumn("Redeemed a coupon", format="percent"),
+    })
 
 elif page == "K-means & personas":
     st.subheader("Explore K-means groups")
-    st.caption(
-        "Groups are fitted once on all customer records, so filters change which customers you see, not the groups. "
-        "Cluster numbers are labels, not ranks."
-    )
-    analysis = load_cluster_analysis(customers)
-    diagnostics = analysis["diagnostics"]
-    best_k = analysis["best_k"]
-    cluster_names = [f"Cluster {number}" for number in range(best_k)]
-    cluster_colors = dict(zip(cluster_names, CLUSTER_COLORS))
-
-    summary = st.columns(3)
-    summary[0].metric("Groups selected", best_k, help="The highest silhouette score among 2 to 6 groups.")
-    summary[1].metric("Silhouette score", f"{analysis['silhouette']:.3f}", help="Separation between groups. Closer to 1 is clearer.")
-    summary[2].metric("Refit agreement (ARI)", f"{analysis['stability_ari']:.3f}", help="Agreement with a refit using another random seed. 1 means identical groups.")
-
-    left, right = st.columns(2, gap="large")
-    for column, measure, title in (
-        (left, "Inertia (WCSS)", "Elbow check: lower is tighter"),
-        (right, "Silhouette score", "Silhouette check: higher is clearer"),
-    ):
-        fig_check = px.line(diagnostics, x="Clusters", y=measure, markers=True, title=title, labels={"Clusters": "Number of groups"})
-        fig_check.update_traces(line_color="#178f83", marker_size=8)
-        fig_check.add_vline(x=best_k, line_dash="dot", line_color="#718198")
-        fig_check = style_chart(fig_check, 300)
-        fig_check.update_xaxes(dtick=1)
-        column.plotly_chart(fig_check, width="stretch", config={"displayModeBar": False})
-
-    clustered = analysis["customers"].loc[filtered.index].copy()
-    clustered["Cluster"] = "Cluster " + clustered["Cluster"].astype(str)
-    fig_clusters = px.scatter(
-        clustered,
-        x="Annual Income (k$)",
-        y="Spending Score (1-100)",
-        color="Cluster",
-        symbol="Cluster",
-        color_discrete_map=cluster_colors,
-        symbol_map=dict(zip(cluster_names, CLUSTER_SYMBOLS)),
-        category_orders={"Cluster": cluster_names},
-        hover_name="CustomerID",
-        hover_data={"Age": True, "Gender": True},
-        title="Customers by K-means group",
-        labels={"Annual Income (k$)": "Annual income (k$)", "Spending Score (1-100)": "Spending score"},
-    )
-    fig_clusters.update_traces(marker_size=10)
-    fig_clusters = style_chart(fig_clusters, 460)
-    fig_clusters.update_layout(legend_y=1.02, margin_t=80)
-    st.plotly_chart(fig_clusters, width="stretch", config={"displayModeBar": False})
-    st.caption("Age is also used to form the groups, so some overlap on this two-field chart is expected.")
-
-    st.subheader("Group profiles")
-    personas = analysis["personas"]
-    profile = personas.rename(
-        columns={
-            "Average age": "Age",
-            "Average income (k$)": "Annual Income (k$)",
-            "Average spending score": "Spending Score (1-100)",
-        }
-    ).melt(id_vars="Cluster", value_vars=CLUSTER_FEATURES, var_name="Field", value_name="Average")
-    profile["Cluster"] = "Cluster " + profile["Cluster"].astype(str)
-    fig_profiles = px.bar(
-        profile,
-        x="Average",
-        y="Cluster",
-        color="Cluster",
-        facet_col="Field",
-        color_discrete_map=cluster_colors,
-        category_orders={"Cluster": cluster_names},
-        text_auto=".1f",
-        title="Average age, income and score by group",
-    )
-    fig_profiles.for_each_annotation(lambda note: note.update(text=note.text.split("=")[-1]))
-    fig_profiles = style_chart(fig_profiles, 380)
-    fig_profiles.update_layout(showlegend=False, margin_t=80)
-    fig_profiles.update_xaxes(matches=None, title_text="")
-    fig_profiles.update_yaxes(title_text="")
-    st.plotly_chart(fig_profiles, width="stretch", config={"displayModeBar": False})
-    st.dataframe(personas.drop(columns="Illustrative experiment"), width="stretch", hide_index=True)
-    st.caption(
-        "Profiles cover all customers. Personas compare each group's average age with the median and income with the quartiles; "
-        "spending uses the Low, Medium and High score cutoffs."
-    )
-
-    st.subheader("Ideas to test")
-    st.caption("These are untested ideas. The dataset has no campaign, revenue or margin data to support them.")
-    st.dataframe(
-        personas[["Cluster", "Persona (descriptive)", "Illustrative experiment"]],
-        width="stretch",
-        hide_index=True,
-    )
-
-elif page == "Discount strategy":
-    st.subheader("Discount or no discount?")
-    st.caption(
-        "Compares the expected payoff of each action for every spending-score group. "
-        "Every payoff and purchase chance here is an assumption, not a result from the dataset. Change them to see what the decision depends on."
-    )
-
-    with st.expander("Payoff matrix (per customer, arbitrary units)", expanded=True):
-        cells = st.columns(4)
-        payoffs = Payoffs(
-            no_discount_buys=cells[0].number_input("No discount, buys", value=80, step=5),
-            no_discount_leaves=cells[1].number_input("No discount, doesn't buy", value=0, step=5),
-            discount_buys=cells[2].number_input("Discount, buys", value=50, step=5),
-            discount_leaves=cells[3].number_input("Discount, doesn't buy", value=-10, step=5),
-        )
-
-    with st.expander("Chance of buying (%)", expanded=True):
-        chances = {}
-        for column, segment in zip(st.columns(3, gap="large"), SEGMENT_ORDER):
-            without, with_discount = DEFAULT_PURCHASE_CHANCES[segment]
-            column.markdown(f"**{segment} group**")
-            chances[segment] = (
-                column.slider("Without a discount", 0, 100, round(without * 100), key=f"{segment}_without") / 100,
-                column.slider("With a discount", 0, 100, round(with_discount * 100), key=f"{segment}_with") / 100,
-            )
-
-    counts = filtered["Spending_Category"].value_counts().reindex(SEGMENT_ORDER, fill_value=0)
-    strategies = recommend_strategies(counts.to_dict(), payoffs, chances)
-
+    st.caption("Groups use trips, basket size and discount share across all 801 households. Filters change who is shown, not the groups.")
+    analysis = cached_clusters(households)
+    best_k, diagnostics = analysis["best_k"], analysis["diagnostics"]
+    names = [f"Cluster {number}" for number in range(best_k)]
     cards = st.columns(3)
-    for card, row in zip(cards, strategies.to_dict("records")):
-        threshold = row["Break-even chance"]
-        if pd.isna(threshold):
-            note = "Buying with a discount is worth no more than not buying"
-        elif threshold < 0:
-            note = "A discount beats no discount at any purchase chance"
-        elif threshold >= 1:
-            note = "No purchase chance makes a discount better"
-        else:
-            note = f"A discount pays only above a {threshold:.0%} purchase chance"
-        card.markdown(insight_card(f"{row['Segment']} group", row["Recommended"], note), unsafe_allow_html=True)
+    cards[0].metric("Groups selected", best_k, help="The highest silhouette score among 2 to 6 groups.")
+    cards[1].metric("Silhouette score", f"{analysis['silhouette']:.3f}", help="Closer to 1 means clearer separation.")
+    cards[2].metric("Refit agreement (ARI)", f"{analysis['stability_ari']:.3f}", help="1 means a refit gave identical groups.")
+    st.info("The separation is weak: shopping habits vary gradually, so these groups are a convenient summary, not distinct customer types.")
+    for column, measure, title in zip(st.columns(2, gap="large"), ("Inertia (WCSS)", "Silhouette score"),
+                                      ("Elbow check: lower is tighter", "Silhouette check: higher is clearer")):
+        fig = px.line(diagnostics, x="Clusters", y=measure, markers=True, title=title, labels={"Clusters": "Number of groups"})
+        fig.update_traces(line_color=TEAL, marker_size=8)
+        fig.add_vline(x=best_k, line_dash="dot", line_color="#718198")
+        fig = style_chart(fig, 300)
+        fig.update_xaxes(dtick=1)
+        column.plotly_chart(fig, **CHART)
+    shown = analysis["households"].loc[filtered.index].copy()
+    shown["Cluster"] = "Cluster " + shown["cluster"].astype(str)
+    fig = px.scatter(shown, x="trips", y="average_basket", color="Cluster", symbol="Cluster", log_x=True, log_y=True,
+                     color_discrete_map=dict(zip(names, CLUSTER_COLORS)), symbol_map=dict(zip(names, CLUSTER_SYMBOLS)),
+                     category_orders={"Cluster": names}, hover_name="household_id", hover_data={"discount_share": ":.0%"},
+                     title="Households by K-means group", labels={
+                         "trips": "Trips in 2017 (log scale)", "average_basket": "Average basket, $ (log scale)", "discount_share": "Discount share"})
+    fig.update_traces(marker_size=8)
+    fig = style_chart(fig, 460)
+    fig.update_layout(legend_y=1.02, margin_t=80)
+    fig.update_xaxes(tickvals=[20, 50, 100, 200, 500])
+    fig.update_yaxes(tickvals=[5, 10, 20, 50, 100])
+    st.plotly_chart(fig, **CHART)
+    st.subheader("Group profiles")
+    st.dataframe(analysis["personas"], width="stretch", hide_index=True, column_config={
+        "Median trips": st.column_config.NumberColumn(format="%.0f"),
+        "Median basket ($)": st.column_config.NumberColumn(format="%.2f"),
+        "Median discount share": st.column_config.NumberColumn(format="percent"),
+        "Median annual spend ($)": st.column_config.NumberColumn(format="%.0f"),
+        "Redeemed a coupon": st.column_config.NumberColumn(format="percent"),
+    })
 
-    if payoffs.no_discount_dominates:
-        st.info(
-            "With this matrix, No Discount pays at least as much whether or not the customer buys. "
-            "A discount can only win by raising the chance of buying, so the purchase chances drive the result."
-        )
-
-    left, right = st.columns([1.4, 1], gap="large")
-    with left:
-        fig_payoff = px.bar(
-            strategies.melt(id_vars="Segment", value_vars=[NO_DISCOUNT, DISCOUNT], var_name="Action", value_name="Expected payoff"),
-            x="Segment",
-            y="Expected payoff",
-            color="Action",
-            barmode="group",
-            color_discrete_map={NO_DISCOUNT: "#17283f", DISCOUNT: "#e6a84b"},
-            category_orders={"Segment": SEGMENT_ORDER},
-            text_auto=".1f",
-            title="Expected payoff per customer",
-        )
-        fig_payoff = style_chart(fig_payoff, 380)
-        fig_payoff.update_layout(legend_y=1.02, margin_t=80)
-        fig_payoff.update_xaxes(title_text="Spending-score group")
-        st.plotly_chart(fig_payoff, width="stretch", config={"displayModeBar": False})
-    with right:
-        policies = pd.DataFrame(compare_policies(strategies).items(), columns=["Policy", "Total payoff"])
-        fig_policy = px.bar(
-            policies, x="Total payoff", y="Policy", text_auto=",.0f",
-            title=f"Total for {len(filtered):,} customers in view",
-            category_orders={"Policy": policies["Policy"].tolist()},
-        )
-        fig_policy.update_traces(marker_color="#178f83")
-        fig_policy = style_chart(fig_policy, 380)
-        fig_policy.update_yaxes(title_text="")
-        st.plotly_chart(fig_policy, width="stretch", config={"displayModeBar": False})
+elif page == "Coupon model":
+    results = cached_coupon_results()
+    metrics, test = results["metrics"], results["mailings"]
+    st.subheader("Who will redeem a mailed coupon?")
     st.caption(
-        "The starting purchase chances were picked to illustrate the project report's strategy, so agreement with the report is not evidence for it. "
-        "Real values need a campaign with a randomised holdout."
+        f"The model learned from campaigns that ended before October 2017, then scored {len(test):,} mailings from the four campaigns "
+        "that ran between October and December. It uses all mailed households, not only those with known demographics."
+    )
+    model, baseline = metrics.loc[coupons.MODEL_NAME], metrics.loc[coupons.BEST_BASELINE]
+    low, high = results["auc_range"]
+    gain_low, gain_high = results["auc_gain_range"]
+    cards = st.columns(3)
+    cards[0].markdown(insight_card("Ranking quality (ROC AUC)", f"{model['ROC AUC']:.3f}", f"95% range {low:.3f} to {high:.3f}; 0.5 is random"), unsafe_allow_html=True)
+    cards[1].markdown(insight_card("Best simple baseline: past redemptions", f"{baseline['ROC AUC']:.3f}", f"Model gain of {gain_low:.3f} to {gain_high:.3f} (95% range)"), unsafe_allow_html=True)
+    cards[2].markdown(insight_card("Lift in the top 20%", f"{model['Lift in top 20%']:.2f}×", f"{test['redeemed'].mean():.1%} of all mailings were redeemed"), unsafe_allow_html=True)
+    left, right = st.columns(2, gap="large")
+    with left:
+        calibration = coupons.calibration_table(test)
+        edge = float(calibration[["predicted", "actual"]].to_numpy().max()) * 1.08
+        fig = go.Figure([
+            go.Scatter(x=[0, edge], y=[0, edge], mode="lines", name="Perfect match", line=dict(dash="dot", color="#718198")),
+            go.Scatter(x=calibration["predicted"], y=calibration["actual"], mode="lines+markers", name="Model", line_color=TEAL, marker_size=8),
+        ])
+        fig.update_layout(title="Predicted and actual redemption", xaxis_title="Predicted chance", yaxis_title="Mailings redeemed")
+        fig = style_chart(fig, 400)
+        fig.update_layout(legend_y=1.02, margin_t=80)
+        fig.update_xaxes(tickformat=".0%")
+        fig.update_yaxes(tickformat=".0%")
+        st.plotly_chart(fig, **CHART)
+    with right:
+        weights = results["weights"].sort_values().rename_axis("Detail").reset_index(name="Weight")
+        weights["Effect"] = weights["Weight"].gt(0).map({True: "Raises the chance", False: "Lowers the chance"})
+        fig = px.bar(weights, x="Weight", y="Detail", color="Effect", title="What moves the score",
+                     color_discrete_map={"Raises the chance": TEAL, "Lowers the chance": "#e6a84b"},
+                     category_orders={"Detail": weights["Detail"].tolist()[::-1]}, labels={"Weight": "Weight", "Detail": ""})
+        fig = style_chart(fig, 400)
+        fig.update_layout(legend_y=1.02, margin_t=80)
+        st.plotly_chart(fig, **CHART)
+    st.dataframe(metrics.round(3), width="stretch")
+    st.caption("Details that overlap, such as spend and trips, share their effect, so single weights are approximate and are not causes. "
+        "The highest scores are too confident: treat them as a ranking more than an exact chance.")
+
+elif page == "Coupon strategy":
+    results = cached_coupon_results()
+    st.subheader("Is a coupon mailing worth it?")
+    st.caption(
+        "Redemption rates are real. The mailing cost and extra profit are assumptions, because the data has neither. "
+        "Extra profit means profit that would not have happened without the coupon, before the coupon's cost."
+    )
+    inputs = st.columns(3)
+    mailing_cost = inputs[0].number_input("Cost per mailing ($)", 0.0, 20.0, 0.50, 0.10, key="mailing_cost")
+    coupon_cost = inputs[1].number_input("Coupon cost per redeeming household ($)", 0.0, 50.0, coupons.AVERAGE_COUPON_COST, 0.25, key="coupon_cost",
+                                         help="Default: about 2.7 coupons at an average of $1.41, estimated from the data.")
+    extra_profit = inputs[2].number_input("Extra profit per redeeming household ($)", 0.0, 200.0, 10.0, 1.0, key="extra_profit")
+    costs = (mailing_cost, coupon_cost, extra_profit)
+    training, test = results["training"], results["mailings"]
+    needed = coupons.break_even_rate(*costs)
+    if needed is None:
+        st.warning("Each redemption costs at least as much as it earns, so no mailing can pay off.")
+    else:
+        st.info(f"A mailing pays off when more than {needed:.1%} of households redeem.")
+
+    st.markdown('<div class="section-label">Decision by spend before the campaign</div>', unsafe_allow_html=True)
+    decisions = coupons.band_decisions(coupons.add_bands(training, training), *costs)
+    for card, (band, row) in zip(st.columns(3), decisions.iterrows()):
+        card.markdown(insight_card(f"{band} recent spend", row["Decision"], f"{row['Rate']:.1%} redeemed; {row['Value per mailing']:+.2f} dollars per mailing"), unsafe_allow_html=True)
+    st.caption(f"Rates come from {len(training):,} mailings in campaigns that ended before October 2017.")
+
+    policies = coupons.compare_policies(training, test, *costs)
+    fig = px.bar(policies, x="Value", y="Policy", text_auto="$,.0f", title="Value on the October to December campaigns",
+                 category_orders={"Policy": policies["Policy"].tolist()}, labels={"Value": "Net value ($)", "Policy": ""})
+    fig.update_traces(marker_color=TEAL)
+    st.plotly_chart(style_chart(fig, 300), **CHART)
+    st.dataframe(policies, width="stretch", hide_index=True, column_config={"Value": st.column_config.NumberColumn("Net value ($)", format="%.0f")})
+    st.caption(
+        "The rules were set on earlier campaigns and scored on actual later redemptions. Redeeming a coupon does not prove it caused extra sales: "
+        "households were not mailed at random. Measuring real extra profit needs a randomised control group."
     )
 
-elif page == "Customer list":
-    st.subheader("Customer list")
-    st.caption("Search, sort, or download the records that match your filters.")
-    search = st.text_input("Find a customer ID", placeholder="For example, 108")
-    directory = filtered.copy()
+elif page == "Household list":
+    st.subheader("Household list")
+    st.caption("Search, sort or download the households that match your filters.")
+    search = st.text_input("Find a household ID", placeholder="For example, 1238")
+    listing = filtered.drop(columns="kids_count")
     if search.strip():
-        directory = directory[
-            directory["CustomerID"].astype(str).str.contains(search.strip(), regex=False, case=False)
-        ]
-
-    sort_column = st.selectbox(
-        "Sort by",
-        ["CustomerID", "Age", "Annual Income (k$)", "Spending Score (1-100)", "Spending_Category"],
-    )
-    sort_direction = st.toggle("Reverse order", value=False)
-    directory = directory.sort_values(sort_column, ascending=not sort_direction)
-    display_columns = [
-        "CustomerID",
-        "Gender",
-        "Age",
-        "Annual Income (k$)",
-        "Spending Score (1-100)",
-        "Spending_Category",
-        "Recommended_Strategy",
-    ]
-    st.dataframe(
-        directory[display_columns],
-        width="stretch",
-        hide_index=True,
-        height=470,
-        column_config={
-            "CustomerID": st.column_config.TextColumn("Customer ID"),
-            "Annual Income (k$)": st.column_config.NumberColumn("Annual income (k$)", format="$%d"),
-            "Spending Score (1-100)": st.column_config.ProgressColumn(
-                "Spending score",
-                min_value=0,
-                max_value=100,
-                format="%d",
-            ),
-            "Spending_Category": st.column_config.TextColumn("Segment"),
-            "Recommended_Strategy": st.column_config.TextColumn("Idea to consider"),
-        },
-    )
-    download = directory[display_columns].to_csv(index=False).encode("utf-8")
-    st.download_button(
-        "Download these records",
-        data=download,
-        file_name="filtered_mall_customers.csv",
-        mime="text/csv",
-        disabled=directory.empty,
-        type="primary",
-    )
-    st.caption(f"Showing {len(directory):,} of {len(filtered):,} customers in the current filter.")
+        listing = listing[listing["household_id"].str.contains(search.strip(), regex=False)]
+    listing = listing.sort_values("annual_spend", ascending=False)
+    st.dataframe(listing, width="stretch", hide_index=True, height=470, column_config={
+        "household_id": "Household", "age": "Age", "income": "Income ($)", "household_size": "People",
+        "annual_spend": st.column_config.NumberColumn("Annual spend ($)", format="%.2f"),
+        "trips": "Trips", "average_basket": st.column_config.NumberColumn("Average basket ($)", format="%.2f"),
+        "discount_share": st.column_config.NumberColumn("Discount share", format="percent"),
+        "store_brand_share": st.column_config.NumberColumn("Store brand share", format="percent"),
+        "campaigns_received": "Campaigns", "coupons_redeemed": "Coupons redeemed", "spend_band": "Spend group",
+    })
+    st.download_button("Download these records", listing.to_csv(index=False).encode("utf-8"), "filtered_households.csv",
+                       "text/csv", disabled=listing.empty, type="primary")
+    st.caption(f"Showing {len(listing):,} of {len(households):,} households.")

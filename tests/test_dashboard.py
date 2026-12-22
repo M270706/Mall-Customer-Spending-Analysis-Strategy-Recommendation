@@ -6,10 +6,11 @@ from streamlit.testing.v1 import AppTest
 DASHBOARD = Path(__file__).resolve().parents[1] / "app" / "dashboard.py"
 EXPECTED_HEADINGS = {
     "At a glance": "A few quick observations",
-    "Compare groups": "Compare spending-score groups",
+    "Compare groups": "Compare spend groups",
     "K-means & personas": "Explore K-means groups",
-    "Discount strategy": "Discount or no discount?",
-    "Customer list": "Customer list",
+    "Coupon model": "Who will redeem a mailed coupon?",
+    "Coupon strategy": "Is a coupon mailing worth it?",
+    "Household list": "Household list",
 }
 
 
@@ -25,20 +26,24 @@ class DashboardViewTests(unittest.TestCase):
                 self.assertFalse(self.app.exception)
                 self.assertEqual(self.app.subheader[0].value, heading)
 
-    def test_kmeans_view_works_with_filters(self) -> None:
+    def test_filters_do_not_change_the_kmeans_groups(self) -> None:
         self.app.radio[0].set_value("K-means & personas").run()
-        self.app.sidebar.multiselect[0].set_value(["Female"]).run()
+        before = [metric.value for metric in self.app.metric]
+        self.app.sidebar.multiselect[0].set_value(["65+"]).run()
         self.assertFalse(self.app.exception)
-        self.assertEqual(self.app.metric[0].value, "6")
+        self.assertEqual([metric.value for metric in self.app.metric], before)
 
-    def test_discount_strategy_responds_to_assumptions(self) -> None:
-        self.app.radio[0].set_value("Discount strategy").run()
-        def low_card() -> str:
-            return next(m.value for m in self.app.markdown if "Low group</div>" in m.value)
-        self.assertIn(">Discount<", low_card())
-        self.app.slider(key="Low_with").set_value(10).run()
+    def test_empty_filters_show_a_message(self) -> None:
+        self.app.sidebar.multiselect[0].set_value([]).run()
         self.assertFalse(self.app.exception)
-        self.assertIn(">No Discount<", low_card())
+        self.assertIn("No households match", self.app.info[0].value)
+
+    def test_coupon_strategy_responds_to_assumptions(self) -> None:
+        self.app.radio[0].set_value("Coupon strategy").run()
+        self.assertTrue(self.app.info)
+        self.app.number_input(key="extra_profit").set_value(1.0).run()
+        self.assertFalse(self.app.exception)
+        self.assertTrue(self.app.warning)
 
 
 class RepeatPurchasePageTests(unittest.TestCase):

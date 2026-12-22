@@ -1,106 +1,75 @@
-"""Exploratory K-means segmentation and descriptive customer personas."""
+"""K-means groups of households by shopping habits."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.metrics import adjusted_rand_score, silhouette_score
 from sklearn.preprocessing import StandardScaler
 
-from app.data_validation import SPENDING_SCORE_BINS
+CLUSTER_FEATURES = ["trips", "average_basket", "discount_share"]
+SKEWED = ["trips", "average_basket"]
 
-CLUSTER_FEATURES = ["Age", "Annual Income (k$)", "Spending Score (1-100)"]
 
+def prepare_features(households: pd.DataFrame) -> np.ndarray:
+    missing = set(CLUSTER_FEATURES).difference(households.columns)
+    if missing:
+        raise ValueError(f"Missing clustering features: {', '.join(sorted(missing))}")
+    table = households[CLUSTER_FEATURES].astype(float)
+    if table.isna().any().any() or (table[SKEWED] <= 0).any().any():
+        raise ValueError("Clustering features must be complete, with positive trips and baskets.")
+    # Logs stop a few very heavy shoppers from forming their own groups.
+    table[SKEWED] = np.log(table[SKEWED])
+    return StandardScaler().fit_transform(table)
 
 
 def summarise_personas(segmented: pd.DataFrame) -> pd.DataFrame:
-    """Describe each cluster from its averages.
-
-    Age is compared with the dataset median and income with its quartiles.
-    Spending uses the project's Low/Medium/High score cutoffs.
-    """
-    median_age = segmented["Age"].median()
-    low_income, high_income = segmented["Annual Income (k$)"].quantile([0.25, 0.75])
-    _, medium_score, high_score, _ = SPENDING_SCORE_BINS
-
-    def level(value: float, low: float, high: float) -> str:
-        return "low" if value < low else "high" if value >= high else "mid"
-
+    """Describe each cluster by where its median sits among all households."""
+    cuts = segmented[CLUSTER_FEATURES].quantile([0.4, 0.6])
+    words = {
+        "trips": ("Few trips", "average trips", "frequent trips"),
+        "average_basket": ("small baskets", "average baskets", "large baskets"),
+        "discount_share": ("few discounts", "average discounts", "many discounts"),
+    }
     rows = []
-    for cluster_id, members in segmented.groupby("Cluster"):
-        average = members[CLUSTER_FEATURES].mean()
-        age = "Younger" if average["Age"] < median_age else "Older"
-        income = level(average["Annual Income (k$)"], low_income, high_income)
-        spending = level(average["Spending Score (1-100)"], medium_score, high_score)
-        if spending == "high":
-            idea = "Test relevant loyalty benefits or early access; measure repeat visits and margin."
-        elif spending == "mid":
-            idea = "Test bundles or a loyalty tier; measure basket size and margin."
-        elif income == "high":
-            idea = "Test premium assortment or personalised service; measure conversion and margin."
-        else:
-            idea = "Test useful discovery content or low-cost engagement; measure response before scaling."
+    for cluster, members in segmented.groupby("cluster"):
+        median = members[CLUSTER_FEATURES].median()
+        levels = [
+            words[name][int(median[name] > cuts.loc[0.4, name]) + int(median[name] > cuts.loc[0.6, name])]
+            for name in CLUSTER_FEATURES
+        ]
         rows.append({
-            "Cluster": int(cluster_id),
-            "Customers": len(members),
-            "Persona (descriptive)": f"{age} {income}-income, {spending}-spending",
-            "Average age": round(float(average["Age"]), 1),
-            "Average income (k$)": round(float(average["Annual Income (k$)"]), 1),
-            "Average spending score": round(float(average["Spending Score (1-100)"]), 1),
-            "Illustrative experiment": idea,
+            "Cluster": int(cluster),
+            "Households": len(members),
+            "Persona (descriptive)": ", ".join(levels).capitalize(),
+            "Median trips": median["trips"],
+            "Median basket ($)": median["average_basket"],
+            "Median discount share": median["discount_share"],
+            "Median annual spend ($)": members["annual_spend"].median(),
+            "Redeemed a coupon": members["coupons_redeemed"].gt(0).mean(),
         })
-    return pd.DataFrame(rows).sort_values("Cluster").reset_index(drop=True)
+    return pd.DataFrame(rows)
 
 
-def build_cluster_analysis(customers: pd.DataFrame, k_values=range(2, 7), random_state: int = 42):
-    """Return customer labels, cluster diagnostics, profiles and descriptive personas.
-
-    Clusters are fitted on the complete supplied dataset for dashboard exploration.
-    For predictive evaluation, use a separate validation design; these labels are not
-    future outcomes or customer-value tiers.
-    """
-    missing = set(CLUSTER_FEATURES).difference(customers.columns)
-    if missing:
-        raise ValueError(f"Missing clustering features: {', '.join(sorted(missing))}")
-    if len(customers) < 3:
-        raise ValueError("At least three customers are required for clustering.")
-
-    numeric = customers[CLUSTER_FEATURES].apply(pd.to_numeric, errors="coerce")
-    if numeric.isna().any().any():
-        raise ValueError("Clustering features must contain valid numeric values.")
-
-    scaler = StandardScaler()
-    scaled = scaler.fit_transform(numeric)
-    rows = []
-    fitted = {}
+def build_cluster_analysis(households: pd.DataFrame, k_values=range(2, 7), seed: int = 42) -> dict:
+    scaled = prepare_features(households)
+    rows, fitted = [], {}
     for k in k_values:
-        if k < 2 or k >= len(customers):
-            continue
-        model = KMeans(n_clusters=int(k), random_state=random_state, n_init=20)
-        labels = model.fit_predict(scaled)
-        rows.append({"Clusters": int(k), "Silhouette score": silhouette_score(scaled, labels), "Inertia (WCSS)": model.inertia_})
-        fitted[int(k)] = (model, labels)
-    if not rows:
-        raise ValueError("No valid cluster counts were supplied.")
-
-    diagnostics = pd.DataFrame(rows).sort_values("Clusters").reset_index(drop=True)
-    best_k = int(diagnostics.loc[diagnostics["Silhouette score"].idxmax(), "Clusters"])
-    model, labels = fitted[best_k]
-    segmented = customers.copy()
-    segmented["Cluster"] = labels
-
-    profiles = segmented.groupby("Cluster")[CLUSTER_FEATURES].agg(["count", "mean", "median"]).round(1)
-    personas = summarise_personas(segmented)
-
-    repeat_labels = KMeans(n_clusters=best_k, random_state=random_state + 1, n_init=20).fit_predict(scaled)
-    stability = adjusted_rand_score(labels, repeat_labels)
+        model = KMeans(n_clusters=k, random_state=seed, n_init=20).fit(scaled)
+        fitted[k] = model.labels_
+        rows.append({"Clusters": k, "Silhouette score": silhouette_score(scaled, model.labels_), "Inertia (WCSS)": model.inertia_})
+    diagnostics = pd.DataFrame(rows)
+    best = diagnostics.loc[diagnostics["Silhouette score"].idxmax()]
+    best_k = int(best["Clusters"])
+    # Number the groups from lowest to highest typical spend so labels stay stable.
+    order = households["annual_spend"].groupby(fitted[best_k]).median().rank().astype(int) - 1
+    segmented = households.assign(cluster=order.loc[fitted[best_k]].to_numpy())
+    refit = KMeans(n_clusters=best_k, random_state=seed + 1, n_init=20).fit_predict(scaled)
     return {
-        "customers": segmented,
+        "households": segmented,
         "diagnostics": diagnostics,
-        "profiles": profiles,
-        "personas": personas,
+        "personas": summarise_personas(segmented),
         "best_k": best_k,
-        "silhouette": float(diagnostics.loc[diagnostics["Clusters"] == best_k, "Silhouette score"].iloc[0]),
-        "stability_ari": float(stability),
-        "model": model,
-        "scaler": scaler,
+        "silhouette": float(best["Silhouette score"]),
+        "stability_ari": float(adjusted_rand_score(fitted[best_k], refit)),
     }
