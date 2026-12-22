@@ -2,14 +2,21 @@
 
 *Haqdaar* is Hindi for "the one who deserves it".
 
-A shop has a limited number of coupons. This project predicts who will use each one, then works out the best way to share them. It uses real grocery shopping data and has an interactive Streamlit dashboard.
+A shop has only so many coupons to give out. Send them to people who never use them and they are wasted. So who should get which one?
 
-1. **Predict:** logistic regression estimates each household's chance of redeeming each campaign's coupons.
-2. **Share:** linear programming decides which household gets which campaign when slots are limited.
+This project answers that in two steps. Logistic regression estimates how likely each household is to use a coupon. Linear programming then shares the coupons out, given that there are not enough for everyone.
 
-## Results
+## How the project got here
 
-**The prediction**, tested on 1,653 mailings from campaigns that ran after the training campaigns ended:
+It began as a segmentation project on the Mall Customers dataset, which has 200 rows and no purchase history. You can draw clusters on it, but you cannot check whether they mean anything, because it never says what a customer did next.
+
+So the data was replaced with a year of real grocery shopping that includes coupon campaigns. For a while the project did too much: clustering, repeat purchases and coupon strategy all at once. It is now cut down to one question, which is easier to test and easier to explain.
+
+## Step 1: Who will use a coupon?
+
+The model looks at the 56 days before a campaign: how much a household spent, how often it came, and whether it already buys the products on the coupon. It also knows how many coupons the household used earlier.
+
+The model is trained on older campaigns and tested on later ones. A random split would have let it learn from the future.
 
 | Method | ROC AUC | Lift in top 20% |
 |---|---:|---:|
@@ -17,7 +24,33 @@ A shop has a limited number of coupons. This project predicts who will use each 
 | Rank by past redemptions | 0.754 | 2.69× |
 | Rank by recent spend | 0.644 | 1.49× |
 
-**The plan**, for 1,161 households and three campaigns that overlapped in October 2017:
+Big spenders are not always coupon users. Ranking by spend alone did worst.
+
+## Step 2: Who gets which one?
+
+The obvious method is to keep picking the best household and coupon pair that is still free. This small example shows where it goes wrong:
+
+| | Campaign 1 | Campaign 2 |
+|---|---:|---:|
+| Household A | $5 | $4 |
+| Household B | $4 | $1 |
+
+There is one coupon in each campaign. The obvious method gives Campaign 1 to A, since $5 is the biggest number, and B is left with $1. Total: $6. Swap them and the total is $8.
+
+Linear programming looks at everyone together, so it finds the swap:
+
+```text
+maximise    sum of value[i, j] * x[i, j]
+subject to  each household gets at most one campaign
+            each campaign gives out at most its number of slots
+            0 <= x[i, j] <= 1
+
+value = chance of using it * (extra profit - coupon cost) - mailing cost
+```
+
+This is a transportation problem, so the simplex method gives whole-number answers and never splits a coupon.
+
+Here is the result for 1,161 households and three campaigns from October 2017:
 
 | Slots per campaign | Simple rule | Best plan | Gain |
 |---:|---:|---:|---:|
@@ -26,44 +59,31 @@ A shop has a limited number of coupons. This project predicts who will use each 
 | 200 | $752 | $767 | 2.0% |
 | 300 | $879 | $881 | 0.2% |
 
-The simple rule keeps taking the best single match that is still free. Planning everyone together helps most when coupons are scarce. These are **predicted** values and depend on the assumptions below.
+The fewer the coupons, the more planning helps. With 300 slots there is hardly anything to decide.
 
-**A check against history:** the store really mailed 157 of the pairs in the 100-slot plan, and 45% were redeemed. For the other mailed pairs it was 13%. The model predicted 56% for the plan's picks, so its dollar values are probably too high.
+The shadow prices show where to add coupons. At 100 slots each, one more is worth about $2.10 in campaign 18 and nothing in campaign 16.
 
-## Why the simple rule falls short
+## Does it hold up?
 
-| | Campaign 1 | Campaign 2 |
-|---|---:|---:|
-| Household A | $5 | $4 |
-| Household B | $4 | $1 |
+Partly. The store had really mailed 157 of the pairs in the 100-slot plan, and 45% of them used a coupon. For the other mailed pairs it was 13%.
 
-With one coupon per campaign, the simple rule gives Campaign 1 to A because $5 is the biggest number. B is left with $1, for a total of $6. Giving Campaign 2 to A and Campaign 1 to B makes $8.
+The model expected 56%, though, so it is too confident and the dollar values above are probably too high.
 
-## The linear program
+Other things to keep in mind:
 
-Let `x[i, j]` be 1 if household `i` gets campaign `j`.
-
-```text
-maximise    sum of value[i, j] * x[i, j]
-subject to  each household gets at most one campaign
-            each campaign gives out at most its number of slots
-            0 <= x[i, j] <= 1
-
-value = chance of redeeming * (extra profit - coupon cost) - mailing cost
-```
-
-This is a transportation problem, so the simplex method gives whole-number answers. The **shadow price** of a campaign is what one more slot is worth: with 100 slots each, $2.10 for campaign 18 and $0 for campaign 16.
-
-**Assumptions:** $10 extra profit per redeeming household and $0.50 per mailing. The $3.85 coupon cost is a rough estimate from the data. All three can be changed in the dashboard.
+- The $10 extra profit and $0.50 mailing cost are assumptions, because the data has neither. The $3.85 coupon cost is a rough estimate. All three can be changed in the dashboard.
+- Pairs that were never mailed cannot be checked. The gain over the simple rule is predicted, not proven.
+- Someone who used a coupon might have bought the product anyway. Only a randomised test could tell.
+- The data covers regular shoppers at one grocery chain for one year.
 
 ## Data
 
-[The Complete Journey](https://github.com/bradleyboehmke/completejourney) (84.51°) covers a year of shopping by 2,469 frequent-shopper households in 2017.
+[The Complete Journey](https://github.com/bradleyboehmke/completejourney) (84.51°) follows 2,469 households through 2017.
 
-- `data/coupon_mailings.csv`: 5,296 household-campaign pairs from 18 campaigns, for training and testing.
+- `data/coupon_mailings.csv`: 5,296 household and campaign pairs from 18 campaigns, used for training and testing.
 - `data/campaign_choices.csv`: 1,161 households paired with each of the three October campaigns.
 
-Features cover the 56 days before a campaign, plus earlier campaigns. To rebuild both files, follow the steps at the top of `scripts/prepare_complete_journey.py`.
+To rebuild both files, follow the steps at the top of `scripts/prepare_complete_journey.py`.
 
 ## Run locally
 
@@ -87,12 +107,6 @@ scripts/              Rebuilds the data files
 tests/                Automated tests
 deliverables/         Updated report and the original coursework files
 ```
-
-## Limitations
-
-- Pairs that were never mailed cannot be checked, so this does not prove that the plan beats the simple rule in real life.
-- Households were not mailed at random. Redeeming a coupon does not prove it caused extra sales; that needs a randomised control group.
-- The data covers frequent shoppers at one grocery chain for one year.
 
 ## Credits
 
