@@ -1,1 +1,1 @@
-"""Grahak Gyaan customer insights application."""
+"""CouponCompass: predict who will use a coupon, then share limited coupons."""

@@ -1,4 +1,4 @@
-# Grahak Gyaan: Updated Project Report
+# CouponCompass: Project Report
 
 ## 1. Question
 A shop has several coupon campaigns and a limited number of slots in each. Which household should get which campaign?

@@ -1,4 +1,4 @@
-# Grahak Gyaan: Who Should Get Which Coupon?
+# CouponCompass: Who Should Get Which Coupon?
 
 A shop has a limited number of coupons. This project predicts who will use each one, then works out the best way to share them. It uses real grocery shopping data and has an interactive Streamlit dashboard.
 
@@ -94,5 +94,5 @@ deliverables/         Updated report and the original coursework files
 
 ## Credits
 
-- Original project (Semester IV, 2025–26): Mehi Manswa Bhagat and Dipanshu Yadav. It used the Mall Customers dataset, and the Word, PDF and PowerPoint files in `deliverables/` describe that version.
+- Original project, Grahak Gyaan (Semester IV, 2025–26): Mehi Manswa Bhagat and Dipanshu Yadav. It used the Mall Customers dataset, and the Word, PDF and PowerPoint files in `deliverables/` describe that version.
 - The Complete Journey: 84.51°, from the `completejourney` R package by Brad Boehmke and Steven M. Mortimer (CC0). Summarised to household and campaign level here.
