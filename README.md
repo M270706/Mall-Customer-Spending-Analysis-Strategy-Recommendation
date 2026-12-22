@@ -1,4 +1,6 @@
-# CouponCompass: Who Should Get Which Coupon?
+# Haqdaar (हक़दार): Who Should Get Which Coupon?
+
+*Haqdaar* is Hindi for "the one who deserves it".
 
 A shop has a limited number of coupons. This project predicts who will use each one, then works out the best way to share them. It uses real grocery shopping data and has an interactive Streamlit dashboard.
 

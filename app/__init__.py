@@ -1,1 +1,1 @@
-"""CouponCompass: predict who will use a coupon, then share limited coupons."""
+"""Haqdaar: predict who will use a coupon, then share limited coupons."""

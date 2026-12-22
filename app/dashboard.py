@@ -16,7 +16,7 @@ from app.theme import apply_theme, insight_card, style_chart
 TEAL, AMBER, GREY = "#178f83", "#e6a84b", "#8fa3bf"
 CHART = {"width": "stretch", "config": {"displayModeBar": False}}
 
-st.set_page_config(page_title="CouponCompass", page_icon="◈", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Haqdaar", page_icon="◈", layout="wide", initial_sidebar_state="expanded")
 apply_theme()
 
 
@@ -35,7 +35,7 @@ except (FileNotFoundError, KeyError, ValueError) as error:
 choices, chances = results["choices"], results["chances"]
 
 with st.sidebar:
-    st.markdown('<div class="brand-mark">COUPON<span class="brand-dot">COMPASS</span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="brand-mark">HAQ<span class="brand-dot">DAAR</span></div>', unsafe_allow_html=True)
     st.markdown('<div class="section-label">Coupon slots</div>', unsafe_allow_html=True)
     slots = [st.slider(f"Campaign {name}", 0, 400, 100, 10, key=f"slots_{name}") for name in allocation.CAMPAIGNS]
     st.markdown('<div class="section-label">Costs and profit</div>', unsafe_allow_html=True)
@@ -48,7 +48,7 @@ with st.sidebar:
     st.divider()
     st.caption("Data: The Complete Journey, 84.51°")
 
-st.markdown('<div class="eyebrow">CouponCompass · Real household shopping</div>', unsafe_allow_html=True)
+st.markdown('<div class="eyebrow">Haqdaar · हक़दार · Real household shopping</div>', unsafe_allow_html=True)
 st.title("Who should get which coupon?")
 st.markdown(
     '<div class="subtitle">First predict who will use each coupon, then work out the best way to share a limited number.</div>',
