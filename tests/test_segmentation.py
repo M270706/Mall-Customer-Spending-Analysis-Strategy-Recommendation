@@ -1,8 +1,10 @@
 import unittest
+from pathlib import Path
 
 import pandas as pd
 
-from app.segmentation import build_cluster_analysis
+from app.data_validation import validate_customer_data
+from app.segmentation import build_cluster_analysis, summarise_personas
 
 
 class ClusterAnalysisTests(unittest.TestCase):
@@ -19,6 +21,17 @@ class ClusterAnalysisTests(unittest.TestCase):
         self.assertEqual(result["best_k"], int(result["diagnostics"].loc[result["diagnostics"]["Silhouette score"].idxmax(), "Clusters"]))
         self.assertEqual(len(result["personas"]), result["best_k"])
         self.assertIn("Illustrative experiment", result["personas"].columns)
+
+    def test_mid_spending_group_is_not_called_low(self):
+        customers = self.customers.assign(Cluster=[0] * 3 + [1] * 3 + [2] * 3 + [3] * 3)
+        personas = summarise_personas(customers).set_index("Cluster")["Persona (descriptive)"]
+        self.assertEqual(personas[1], "Older mid-income, low-spending")
+        self.assertEqual(personas[2], "Younger mid-income, mid-spending")
+
+    def test_personas_are_distinct_on_the_project_dataset(self):
+        path = Path(__file__).resolve().parents[1] / "data" / "Mall_Customers.csv"
+        personas = build_cluster_analysis(validate_customer_data(pd.read_csv(path)))["personas"]
+        self.assertTrue(personas["Persona (descriptive)"].is_unique)
 
     def test_is_reproducible(self):
         first = build_cluster_analysis(self.customers, k_values=range(2, 5))

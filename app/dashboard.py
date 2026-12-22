@@ -15,6 +15,14 @@ from app.data_validation import (
     SPENDING_SEGMENTS,
     validate_customer_data,
 )
+from app.payoff import (
+    DEFAULT_PURCHASE_CHANCES,
+    DISCOUNT,
+    NO_DISCOUNT,
+    Payoffs,
+    compare_policies,
+    recommend_strategies,
+)
 from app.segmentation import CLUSTER_FEATURES, build_cluster_analysis
 
 SEGMENT_ORDER = list(SPENDING_SEGMENTS)
@@ -286,7 +294,7 @@ st.markdown(
 
 page = st.radio(
     "Choose a view",
-    ["At a glance", "Compare groups", "K-means & personas", "Customer list"],
+    ["At a glance", "Compare groups", "K-means & personas", "Discount strategy", "Customer list"],
     horizontal=True,
     label_visibility="collapsed",
 )
@@ -548,8 +556,8 @@ elif page == "K-means & personas":
     st.plotly_chart(fig_profiles, width="stretch", config={"displayModeBar": False})
     st.dataframe(personas.drop(columns="Illustrative experiment"), width="stretch", hide_index=True)
     st.caption(
-        "Profiles cover all customers. Personas compare each group's averages with the dataset medians, "
-        "so two groups can share a description; check the numbers too."
+        "Profiles cover all customers. Personas compare each group's average age with the median and income with the quartiles; "
+        "spending uses the Low, Medium and High score cutoffs."
     )
 
     st.subheader("Ideas to test")
@@ -558,6 +566,87 @@ elif page == "K-means & personas":
         personas[["Cluster", "Persona (descriptive)", "Illustrative experiment"]],
         width="stretch",
         hide_index=True,
+    )
+
+elif page == "Discount strategy":
+    st.subheader("Discount or no discount?")
+    st.caption(
+        "Compares the expected payoff of each action for every spending-score group. "
+        "Every payoff and purchase chance here is an assumption, not a result from the dataset. Change them to see what the decision depends on."
+    )
+
+    with st.expander("Payoff matrix (per customer, arbitrary units)", expanded=True):
+        cells = st.columns(4)
+        payoffs = Payoffs(
+            no_discount_buys=cells[0].number_input("No discount, buys", value=80, step=5),
+            no_discount_leaves=cells[1].number_input("No discount, doesn't buy", value=0, step=5),
+            discount_buys=cells[2].number_input("Discount, buys", value=50, step=5),
+            discount_leaves=cells[3].number_input("Discount, doesn't buy", value=-10, step=5),
+        )
+
+    with st.expander("Chance of buying (%)", expanded=True):
+        chances = {}
+        for column, segment in zip(st.columns(3, gap="large"), SEGMENT_ORDER):
+            without, with_discount = DEFAULT_PURCHASE_CHANCES[segment]
+            column.markdown(f"**{segment} group**")
+            chances[segment] = (
+                column.slider("Without a discount", 0, 100, round(without * 100), key=f"{segment}_without") / 100,
+                column.slider("With a discount", 0, 100, round(with_discount * 100), key=f"{segment}_with") / 100,
+            )
+
+    counts = filtered["Spending_Category"].value_counts().reindex(SEGMENT_ORDER, fill_value=0)
+    strategies = recommend_strategies(counts.to_dict(), payoffs, chances)
+
+    cards = st.columns(3)
+    for card, row in zip(cards, strategies.to_dict("records")):
+        threshold = row["Break-even chance"]
+        if pd.isna(threshold):
+            note = "Buying with a discount is worth no more than not buying"
+        elif threshold < 0:
+            note = "A discount beats no discount at any purchase chance"
+        elif threshold >= 1:
+            note = "No purchase chance makes a discount better"
+        else:
+            note = f"A discount pays only above a {threshold:.0%} purchase chance"
+        card.markdown(insight_card(f"{row['Segment']} group", row["Recommended"], note), unsafe_allow_html=True)
+
+    if payoffs.no_discount_dominates:
+        st.info(
+            "With this matrix, No Discount pays at least as much whether or not the customer buys. "
+            "A discount can only win by raising the chance of buying, so the purchase chances drive the result."
+        )
+
+    left, right = st.columns([1.4, 1], gap="large")
+    with left:
+        fig_payoff = px.bar(
+            strategies.melt(id_vars="Segment", value_vars=[NO_DISCOUNT, DISCOUNT], var_name="Action", value_name="Expected payoff"),
+            x="Segment",
+            y="Expected payoff",
+            color="Action",
+            barmode="group",
+            color_discrete_map={NO_DISCOUNT: "#17283f", DISCOUNT: "#e6a84b"},
+            category_orders={"Segment": SEGMENT_ORDER},
+            text_auto=".1f",
+            title="Expected payoff per customer",
+        )
+        fig_payoff = style_chart(fig_payoff, 380)
+        fig_payoff.update_layout(legend_y=1.02, margin_t=80)
+        fig_payoff.update_xaxes(title_text="Spending-score group")
+        st.plotly_chart(fig_payoff, width="stretch", config={"displayModeBar": False})
+    with right:
+        policies = pd.DataFrame(compare_policies(strategies).items(), columns=["Policy", "Total payoff"])
+        fig_policy = px.bar(
+            policies, x="Total payoff", y="Policy", text_auto=",.0f",
+            title=f"Total for {len(filtered):,} customers in view",
+            category_orders={"Policy": policies["Policy"].tolist()},
+        )
+        fig_policy.update_traces(marker_color="#178f83")
+        fig_policy = style_chart(fig_policy, 380)
+        fig_policy.update_yaxes(title_text="")
+        st.plotly_chart(fig_policy, width="stretch", config={"displayModeBar": False})
+    st.caption(
+        "The starting purchase chances were picked to illustrate the project report's strategy, so agreement with the report is not evidence for it. "
+        "Real values need a campaign with a randomised holdout."
     )
 
 elif page == "Customer list":

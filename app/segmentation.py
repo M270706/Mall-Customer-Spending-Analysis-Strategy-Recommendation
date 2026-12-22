@@ -6,7 +6,49 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import adjusted_rand_score, silhouette_score
 from sklearn.preprocessing import StandardScaler
 
+from app.data_validation import SPENDING_SCORE_BINS
+
 CLUSTER_FEATURES = ["Age", "Annual Income (k$)", "Spending Score (1-100)"]
+
+
+
+def summarise_personas(segmented: pd.DataFrame) -> pd.DataFrame:
+    """Describe each cluster from its averages.
+
+    Age is compared with the dataset median and income with its quartiles.
+    Spending uses the project's Low/Medium/High score cutoffs.
+    """
+    median_age = segmented["Age"].median()
+    low_income, high_income = segmented["Annual Income (k$)"].quantile([0.25, 0.75])
+    _, medium_score, high_score, _ = SPENDING_SCORE_BINS
+
+    def level(value: float, low: float, high: float) -> str:
+        return "low" if value < low else "high" if value >= high else "mid"
+
+    rows = []
+    for cluster_id, members in segmented.groupby("Cluster"):
+        average = members[CLUSTER_FEATURES].mean()
+        age = "Younger" if average["Age"] < median_age else "Older"
+        income = level(average["Annual Income (k$)"], low_income, high_income)
+        spending = level(average["Spending Score (1-100)"], medium_score, high_score)
+        if spending == "high":
+            idea = "Test relevant loyalty benefits or early access; measure repeat visits and margin."
+        elif spending == "mid":
+            idea = "Test bundles or a loyalty tier; measure basket size and margin."
+        elif income == "high":
+            idea = "Test premium assortment or personalised service; measure conversion and margin."
+        else:
+            idea = "Test useful discovery content or low-cost engagement; measure response before scaling."
+        rows.append({
+            "Cluster": int(cluster_id),
+            "Customers": len(members),
+            "Persona (descriptive)": f"{age} {income}-income, {spending}-spending",
+            "Average age": round(float(average["Age"]), 1),
+            "Average income (k$)": round(float(average["Annual Income (k$)"]), 1),
+            "Average spending score": round(float(average["Spending Score (1-100)"]), 1),
+            "Illustrative experiment": idea,
+        })
+    return pd.DataFrame(rows).sort_values("Cluster").reset_index(drop=True)
 
 
 def build_cluster_analysis(customers: pd.DataFrame, k_values=range(2, 7), random_state: int = 42):
@@ -47,30 +89,7 @@ def build_cluster_analysis(customers: pd.DataFrame, k_values=range(2, 7), random
     segmented["Cluster"] = labels
 
     profiles = segmented.groupby("Cluster")[CLUSTER_FEATURES].agg(["count", "mean", "median"]).round(1)
-    means = segmented.groupby("Cluster")[CLUSTER_FEATURES].mean()
-    medians = numeric.median()
-    persona_rows = []
-    for cluster_id, row in means.iterrows():
-        age_group = "younger" if row["Age"] < medians["Age"] else "older"
-        income_group = "higher-income" if row["Annual Income (k$)"] >= medians["Annual Income (k$)"] else "lower-income"
-        spend_group = "higher-spending" if row["Spending Score (1-100)"] >= medians["Spending Score (1-100)"] else "lower-spending"
-        persona = f"{age_group.title()} {income_group}, {spend_group}"
-        if spend_group == "higher-spending":
-            idea = "Test relevant loyalty benefits or early access; measure repeat visits and margin."
-        elif income_group == "higher-income":
-            idea = "Test premium assortment or personalised service; measure conversion and margin."
-        else:
-            idea = "Test useful discovery content or low-cost engagement; measure response before scaling."
-        persona_rows.append({
-            "Cluster": int(cluster_id),
-            "Customers": int((segmented["Cluster"] == cluster_id).sum()),
-            "Persona (descriptive)": persona,
-            "Average age": round(float(row["Age"]), 1),
-            "Average income (k$)": round(float(row["Annual Income (k$)"]), 1),
-            "Average spending score": round(float(row["Spending Score (1-100)"]), 1),
-            "Illustrative experiment": idea,
-        })
-    personas = pd.DataFrame(persona_rows).sort_values("Cluster").reset_index(drop=True)
+    personas = summarise_personas(segmented)
 
     repeat_labels = KMeans(n_clusters=best_k, random_state=random_state + 1, n_init=20).fit_predict(scaled)
     stability = adjusted_rand_score(labels, repeat_labels)

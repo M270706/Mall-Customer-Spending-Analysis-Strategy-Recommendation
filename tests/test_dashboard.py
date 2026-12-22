@@ -8,6 +8,7 @@ EXPECTED_HEADINGS = {
     "At a glance": "A few quick observations",
     "Compare groups": "Compare spending-score groups",
     "K-means & personas": "Explore K-means groups",
+    "Discount strategy": "Discount or no discount?",
     "Customer list": "Customer list",
 }
 
@@ -29,6 +30,15 @@ class DashboardViewTests(unittest.TestCase):
         self.app.sidebar.multiselect[0].set_value(["Female"]).run()
         self.assertFalse(self.app.exception)
         self.assertEqual(self.app.metric[0].value, "6")
+
+    def test_discount_strategy_responds_to_assumptions(self) -> None:
+        self.app.radio[0].set_value("Discount strategy").run()
+        def low_card() -> str:
+            return next(m.value for m in self.app.markdown if "Low group</div>" in m.value)
+        self.assertIn(">Discount<", low_card())
+        self.app.slider(key="Low_with").set_value(10).run()
+        self.assertFalse(self.app.exception)
+        self.assertIn(">No Discount<", low_card())
 
 
 if __name__ == "__main__":

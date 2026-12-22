@@ -13,7 +13,7 @@ The validation module checks required columns, missing values, blank or duplicat
 Age, Annual Income and Spending Score are standardised with StandardScaler. K-means is fitted for k=2 to k=6 with a fixed random seed and multiple initialisations. Inertia (WCSS) and silhouette scores are inspected. Repeated-fit agreement is assessed with Adjusted Rand Index (ARI). In the recorded notebook run, k=6 had the highest silhouette score (0.427), and repeated fits had high agreement (mean ARI 0.999, minimum 0.989). This is evidence of repeatability for this dataset and configuration, not proof of business validity.
 
 ## 5. Customer personas
-Personas are generated from cluster means for age, income and spending score relative to overall dataset medians. Labels are descriptive and do not claim customer motivations. Each cluster should be reviewed using its numerical profile and size. Cluster numbers are arbitrary and are not ranks.
+Personas are generated from cluster means for age, income and spending score using the median age, income quartiles and the spending-score band cutoffs, giving low, mid and high levels for income and spending. Labels are descriptive and do not claim customer motivations. Each cluster should be reviewed using its numerical profile and size. Cluster numbers are arbitrary and are not ranks.
 
 ## 6. Supervised model evaluation
 ### Regression
@@ -25,7 +25,20 @@ The target is the manually defined spending-score band. A most-frequent baseline
 ## 7. Business interpretation and experiments
 Illustrative ideas may include testing loyalty benefits for a higher-spending cluster, premium assortment or service for a higher-income cluster, and low-cost engagement or discovery content for another cluster. These are hypotheses only. No campaign response, cost, margin or transaction data is available to validate them. Any rollout should be evaluated with a randomised holdout where feasible and measured on incremental outcomes and profitability.
 
+### Discount payoff model
+For each spending-score band, the expected payoff of an action is `p × payoff if the customer buys + (1 − p) × payoff if not`. The payoffs are +80 / 0 for No Discount and +50 / −10 for Discount. No Discount is better in both outcomes, so a discount pays only when it raises the purchase chance above a break-even point.
+
+| Band | Assumed chance without / with discount | Expected payoff without / with | Break-even chance | Action |
+|---|---|---|---|---|
+| Low | 10% / 35% | 8 / 11 | 30% | Discount |
+| Medium | 30% / 65% | 24 / 29 | 57% | Discount |
+| High | 80% / 85% | 64 / 41 | Not reachable | No Discount |
+
+The payoffs and chances are assumptions, chosen to illustrate the strategy rather than measured. This is an expected-payoff decision model inspired by game theory, not an equilibrium analysis.
+
 ## 8. Dashboard updates
+A Discount strategy view lets the user change every payoff and purchase chance and see the recommended action, break-even point and total payoff for each policy.
+
 The existing At a glance, Compare groups and Customer list views are retained. A K-means & personas view adds WCSS and silhouette comparisons, a cluster scatter plot, descriptive persona table, cluster profile chart and clearly caveated experiment ideas. Customer search, filters, sorting and CSV export remain available.
 
 ## 9. Limitations
