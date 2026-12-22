@@ -105,10 +105,10 @@ app/dashboard.py      The dashboard (app/theme.py holds its styling)
 notebooks/            The full analysis, step by step
 scripts/              Rebuilds the data files
 tests/                Automated tests
-deliverables/         Updated report and the original coursework files
+deliverables/         Haqdaar report and slides, and the original coursework files
 ```
 
 ## Credits
 
-- Original project, Grahak Gyaan (Semester IV, 2025–26): Mehi Manswa Bhagat and Dipanshu Yadav. It used the Mall Customers dataset, and the Word, PDF and PowerPoint files in `deliverables/` describe that version.
+- Original project, Grahak Gyaan (Semester IV, 2025–26): Mehi Manswa Bhagat and Dipanshu Yadav. It used the Mall Customers dataset, and the `Grahak_Gyaan` files in `deliverables/` describe that version.
 - The Complete Journey: 84.51°, from the `completejourney` R package by Brad Boehmke and Steven M. Mortimer (CC0). Summarised to household and campaign level here.
