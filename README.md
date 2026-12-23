@@ -99,16 +99,20 @@ Run the tests with `python -m unittest discover -s tests`.
 ## Project structure
 
 ```text
-app/coupons.py        Step 1: the prediction model
-app/allocation.py     Step 2: the linear program
-app/dashboard.py      The dashboard (app/theme.py holds its styling)
+app/
+  coupons.py          Step 1: the prediction model
+  allocation.py       Step 2: the linear program
+  dashboard.py        The Streamlit dashboard
+  theme.py            Its colours and styling
+data/                 The two data files the project uses
+docs/                 Report (Word and PDF) and interactive slides
+  original/           The report from the first version, Grahak Gyaan
 notebooks/            The full analysis, step by step
 scripts/              Rebuilds the data files
 tests/                Automated tests
-deliverables/         Haqdaar report and slides, and the original coursework report
 ```
 
 ## Credits
 
-- Original project, Grahak Gyaan (Semester IV, 2025–26): Mehi Manswa Bhagat and Dipanshu Yadav. It used the Mall Customers dataset, and `Grahak_Gyaan_Report` in `deliverables/` describes that version. Its slides are in the Git history.
+- Original project, Grahak Gyaan (Semester IV, 2025–26): Mehi Manswa Bhagat and Dipanshu Yadav. It used the Mall Customers dataset, and its report is in `docs/original/`. The original slides and Word report are saved under the `v1-full` tag.
 - The Complete Journey: 84.51°, from the `completejourney` R package by Brad Boehmke and Steven M. Mortimer (CC0). Summarised to household and campaign level here.

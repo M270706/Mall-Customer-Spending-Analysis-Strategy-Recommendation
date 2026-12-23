@@ -84,13 +84,6 @@ def apply_theme() -> None:
         color: var(--muted); text-transform: uppercase; letter-spacing: .1em;
         font-size: .72rem; font-weight: 700; margin: .25rem 0 .55rem;
     }
-    .chart-legend {
-        display: flex; flex-wrap: wrap; gap: .45rem 1.15rem;
-        align-items: center; margin: .1rem 0 .45rem; color: var(--muted);
-        font-size: .86rem; font-weight: 600;
-    }
-    .chart-legend-item { display: inline-flex; align-items: center; gap: .42rem; }
-    .chart-legend-dot { width: .72rem; height: .72rem; border-radius: 50%; display: inline-block; }
     .insight-card {
         background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--teal);
         border-radius: 12px; padding: 16px 18px; min-height: 100px;
