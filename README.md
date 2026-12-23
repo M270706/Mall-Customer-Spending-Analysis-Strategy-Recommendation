@@ -2,6 +2,10 @@
 
 *Haqdaar* is Hindi for "the one who deserves it".
 
+**[Try the live dashboard](https://haqdaar-coupon-allocation-dkmfh6vtwe5djlepwomacr.streamlit.app/)** · [Report](docs/Haqdaar_Report.pdf) · [Slides](docs/Haqdaar_Slides.pptx)
+
+If the app has gone to sleep, wake it up and give it a minute to load.
+
 A shop has only so many coupons to give out. Send them to people who never use them and they are wasted. So who should get which one?
 
 This project answers that in two steps. Logistic regression estimates how likely each household is to use a coupon. Linear programming then shares the coupons out, given that there are not enough for everyone.
